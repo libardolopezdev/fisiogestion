@@ -40,3 +40,8 @@ dist-ssr
 *backup*.json
 fisiogestion_backup_*
 respaldos/
+*.fgenc
+backups/
+firebase-export/
+.firebase/
+

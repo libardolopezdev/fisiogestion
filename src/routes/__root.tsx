@@ -9,10 +9,11 @@ import {
   Scripts,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { AppShell } from "@/components/AppShell";
+import { requestPersistentStorage } from "@/lib/phase0Backup";
 
 function NotFoundComponent() {
   return (
@@ -85,6 +86,11 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+
+  useEffect(() => {
+    requestPersistentStorage();
+  }, []);
+
   return (
     <QueryClientProvider client={queryClient}>
       {/* All data lives in the browser (IndexedDB), so the app renders client-side only. */}

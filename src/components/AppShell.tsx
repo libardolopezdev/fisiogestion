@@ -1,13 +1,15 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import {
-  CalendarDays, Users, FileText, Wallet, MessageCircle, Settings, CloudUpload, Plus, Search, Sun, Menu, Cloud, RotateCcw, LogOut,
+  CalendarDays, Users, FileText, Wallet, MessageCircle, Settings, CloudUpload, Plus, Search, Sun, Menu, Cloud, RotateCcw, LogOut, Lock, Copy, ShieldCheck,
 } from "lucide-react";
 import { Toaster, toast } from "sonner";
 import { NewAppointmentDialog } from "./NewAppointmentDialog";
 import { LoginScreen } from "./LoginScreen";
 import { useAuth, getUserDisplayName, getUserInitials } from "@/lib/auth";
 import { backupNow, getLastBackup, restoreBackup } from "@/lib/drive";
+import { requestPersistentStorage } from "@/lib/phase0Backup";
+import { lockCryptoSession } from "@/lib/cryptoSession";
 import { fDateTime } from "@/lib/format";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 
@@ -65,7 +67,7 @@ export function BackupIndicator({ compact }: { compact?: boolean }) {
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { user, isAuthenticated, logout } = useAuth();
+  const { user, isAuthenticated, cryptoState, logout } = useAuth();
   const userName = getUserDisplayName(user?.name);
   const userInitials = getUserInitials(user?.name);
   const [open, setOpen] = useState(false);
@@ -74,17 +76,22 @@ export function AppShell({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const openAppt = (pid?: string) => { setPresetPatient(pid); setOpen(true); };
 
-  // Cierre de sesión por inactividad (20 minutos)
+  // Solicitar almacenamiento persistente al abrir la app
   useEffect(() => {
-    if (!isAuthenticated) return;
+    requestPersistentStorage();
+  }, []);
+
+  // Bloqueo de bóveda por inactividad (20 minutos)
+  useEffect(() => {
+    if (!isAuthenticated || cryptoState.isLocked) return;
     const INACTIVITY_TIMEOUT_MS = 20 * 60 * 1000;
     let timer: NodeJS.Timeout;
 
     const resetTimer = () => {
       clearTimeout(timer);
       timer = setTimeout(() => {
-        logout();
-        toast.warning("Sesión cerrada por inactividad (20 min). Los borradores temporales fueron eliminados por seguridad.");
+        lockCryptoSession();
+        toast.warning("Bóveda clínica bloqueada por inactividad (20 min). Ingrese su contraseña para desbloquear.");
       }, INACTIVITY_TIMEOUT_MS);
     };
 
@@ -96,9 +103,9 @@ export function AppShell({ children }: { children: ReactNode }) {
       clearTimeout(timer);
       events.forEach((ev) => window.removeEventListener(ev, resetTimer));
     };
-  }, [isAuthenticated, logout]);
+  }, [isAuthenticated, cryptoState.isLocked]);
 
-  if (!isAuthenticated) {
+  if (!isAuthenticated || cryptoState.isLocked) {
     return (
       <>
         <LoginScreen />
@@ -127,32 +134,65 @@ export function AppShell({ children }: { children: ReactNode }) {
             ))}
           </div>
 
-          {/* User Profile & Logout at bottom of sidebar */}
-          <div className="mt-auto pt-3 border-t border-border flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <Avatar className="size-8 shrink-0">
-                {user?.picture && <AvatarImage src={user.picture} alt={userName} />}
-                <AvatarFallback className="bg-primary/10 text-primary font-bold text-xs">
-                  {userInitials}
-                </AvatarFallback>
-              </Avatar>
-              <div className="min-w-0">
-                <div className="text-xs font-bold truncate text-foreground">{userName}</div>
-                <div className="text-[11px] truncate text-muted-foreground">{user?.email}</div>
+          {/* User Profile, Lock & Logout at bottom of sidebar */}
+          <div className="mt-auto pt-3 border-t border-border flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Avatar className="size-8 shrink-0">
+                  {user?.picture && <AvatarImage src={user.picture} alt={userName} />}
+                  <AvatarFallback className="bg-primary/10 text-primary font-bold text-xs">
+                    {userInitials}
+                  </AvatarFallback>
+                </Avatar>
+                <div className="min-w-0">
+                  <div className="text-xs font-bold truncate text-foreground">{userName}</div>
+                  <div className="text-[11px] truncate text-muted-foreground">{user?.email}</div>
+                </div>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  title="Bloquear bóveda clínica"
+                  aria-label="Bloquear bóveda"
+                  onClick={() => {
+                    lockCryptoSession();
+                    toast.info("Bóveda clínica bloqueada");
+                  }}
+                  className="btn-ghost p-1.5 h-8 w-8 rounded-lg text-amber-600 hover:text-amber-700 hover:bg-amber-50 dark:hover:bg-amber-950/40"
+                >
+                  <Lock className="size-4" />
+                </button>
+                <button
+                  type="button"
+                  title="Cerrar sesión"
+                  aria-label="Cerrar sesión"
+                  onClick={() => {
+                    logout();
+                    toast.info("Sesión cerrada");
+                  }}
+                  className="btn-ghost p-1.5 h-8 w-8 rounded-lg text-muted-foreground hover:text-destructive"
+                >
+                  <LogOut className="size-4" />
+                </button>
               </div>
             </div>
-            <button
-              type="button"
-              title="Cerrar sesión"
-              aria-label="Cerrar sesión"
-              onClick={() => {
-                logout();
-                toast.info("Sesión cerrada");
-              }}
-              className="btn-ghost p-1.5 h-8 w-8 rounded-lg text-muted-foreground hover:text-destructive shrink-0"
-            >
-              <LogOut className="size-4" />
-            </button>
+            {user?.uid && (
+              <button
+                type="button"
+                title="Copiar UID de Firebase para firestore.rules"
+                onClick={() => {
+                  navigator.clipboard.writeText(user.uid);
+                  toast.success(`UID copiado (${user.uid}). Pégalo en isOwner() de firestore.rules.`);
+                }}
+                className="flex items-center justify-between w-full px-2 py-1 rounded bg-muted/50 hover:bg-muted text-[10px] font-mono text-muted-foreground transition-colors border border-border/50 text-left"
+              >
+                <span className="flex items-center gap-1 truncate">
+                  <ShieldCheck className="size-3 text-emerald-600 shrink-0" />
+                  <span className="truncate">UID: {user.uid}</span>
+                </span>
+                <Copy className="size-3 shrink-0 ml-1 opacity-70" />
+              </button>
+            )}
           </div>
         </aside>
 
@@ -169,6 +209,34 @@ export function AppShell({ children }: { children: ReactNode }) {
             <input className="input pl-9" placeholder="Buscar paciente por nombre, documento o teléfono…" value={q} onChange={(e) => setQ(e.target.value)} />
           </form>
           <div className="ml-auto flex items-center gap-2">
+            {user?.uid && (
+              <button
+                type="button"
+                title="Copiar UID de Firebase para firestore.rules"
+                onClick={() => {
+                  navigator.clipboard.writeText(user.uid);
+                  toast.success(`UID copiado (${user.uid}). Pégalo en isOwner() de firestore.rules.`);
+                }}
+                className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-mono bg-muted/60 hover:bg-muted text-muted-foreground border border-border transition-colors"
+              >
+                <ShieldCheck className="size-3 text-emerald-600" />
+                <span>UID: {user.uid.slice(0, 8)}…</span>
+                <Copy className="size-3" />
+              </button>
+            )}
+            <button
+              type="button"
+              title="Bloquear bóveda clínica"
+              aria-label="Bloquear bóveda"
+              onClick={() => {
+                lockCryptoSession();
+                toast.info("Bóveda clínica bloqueada");
+              }}
+              className="btn-outline btn-sm gap-1.5 text-xs text-amber-700 border-amber-300 dark:border-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40"
+            >
+              <Lock className="size-3.5" />
+              <span className="hidden md:inline">Bloquear Bóveda</span>
+            </button>
             <BackupIndicator />
             <div className="hidden sm:flex items-center gap-1.5 pl-2 border-l border-border">
               <Avatar className="size-7">

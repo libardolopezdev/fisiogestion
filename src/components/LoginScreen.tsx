@@ -1,214 +1,517 @@
 import { useState } from "react";
-import { ShieldCheck, Lock, Cloud, KeyRound, Sparkles, AlertCircle, HelpCircle, CheckCircle2, ArrowRight } from "lucide-react";
+import {
+  ShieldCheck,
+  Lock,
+  KeyRound,
+  CheckCircle2,
+  Copy,
+  AlertTriangle,
+  ArrowRight,
+  RefreshCw,
+  Eye,
+  EyeOff,
+  Sparkles,
+} from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth";
+import {
+  prepareFirstTimeSetup,
+  activateFirstTimeSetup,
+  unlockSession,
+  recoverSession,
+  CryptoSessionState,
+} from "@/lib/cryptoSession";
+import { normalizeRecoveryCode, MIN_PASSWORD_LENGTH } from "@/lib/e2eeCrypto";
+import type { UserCryptoMeta } from "@/lib/e2eeCrypto";
 
 export function LoginScreen() {
-  const { clientId, setClientId, loginWithGoogle, loginAsGuest, loading } = useAuth();
-  const [customCid, setCustomCid] = useState(clientId);
-  const [showConfig, setShowConfig] = useState(!clientId);
-  const [showHelp, setShowHelp] = useState(false);
+  const { user, isAuthenticated, cryptoState, loginWithGoogle, loginAsGuest, logout, loading } = useAuth();
 
-  const handleGoogleLogin = async () => {
-    if (!clientId) {
-      toast.error("Por favor ingresa primero tu ID de Cliente de Google OAuth.");
-      setShowConfig(true);
-      return;
+  // Estados para configuración inicial (Primer Ingreso)
+  const [setupStep, setSetupStep] = useState<"password" | "confirm_code">("password");
+  const [newPassword, setNewPassword] = useState("");
+  const [newPasswordConfirm, setNewPasswordConfirm] = useState("");
+  const [generatedCode, setGeneratedCode] = useState("");
+  const [confirmationCodeInput, setConfirmationCodeInput] = useState("");
+  const [preparedMeta, setPreparedMeta] = useState<UserCryptoMeta | null>(null);
+  const [preparedDek, setPreparedDek] = useState<CryptoKey | null>(null);
+  const [isSettingUp, setIsSettingUp] = useState(false);
+
+  // Estados para Desbloqueo habitual
+  const [unlockPassword, setUnlockPassword] = useState("");
+  const [isUnlocking, setIsUnlocking] = useState(false);
+  const [showUnlockPassword, setShowUnlockPassword] = useState(false);
+
+  // Estados para Recuperación de Emergencia
+  const [isRecovering, setIsRecovering] = useState(false);
+  const [recoveryCodeInput, setRecoveryCodeInput] = useState("");
+  const [recoveredNewPassword, setRecoveredNewPassword] = useState("");
+
+  const copyUidToClipboard = () => {
+    if (user?.uid) {
+      navigator.clipboard.writeText(user.uid);
+      toast.success("UID copiado al portapapeles. Pégalo en isOwner() de firestore.rules.");
     }
+  };
+
+  const copyRecoveryCode = () => {
+    if (generatedCode) {
+      navigator.clipboard.writeText(generatedCode);
+      toast.success("Código de recuperación copiado. Guárdalo fuera de este equipo.");
+    }
+  };
+
+  // 1. Login con Google
+  const handleGoogleLogin = async () => {
     try {
-      const user = await loginWithGoogle();
-      toast.success(`Bienvenida, ${user.name || user.email}`);
+      const u = await loginWithGoogle();
+      toast.success(`Sesión iniciada con Google (${u.email})`);
     } catch (err: any) {
       toast.error(err?.message || "No se pudo iniciar sesión con Google");
     }
   };
 
-  const handleSaveCid = (e: React.FormEvent) => {
+  // 2. Preparar primer ingreso (generar DEK y código de recuperación)
+  const handlePrepareSetup = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!customCid.trim()) {
-      toast.error("El ID de cliente no puede estar vacío.");
+    if (newPassword.length < MIN_PASSWORD_LENGTH) {
+      toast.error(`La contraseña maestra debe tener al menos ${MIN_PASSWORD_LENGTH} caracteres.`);
       return;
     }
-    setClientId(customCid.trim());
-    toast.success("ID de Google guardado correctamente");
+    if (newPassword !== newPasswordConfirm) {
+      toast.error("Las contraseñas no coinciden.");
+      return;
+    }
+
+    setIsSettingUp(true);
+    try {
+      const result = await prepareFirstTimeSetup(newPassword);
+      setGeneratedCode(result.recoveryCode);
+      setPreparedMeta(result.meta);
+      setPreparedDek(result.operationalDek);
+      setSetupStep("confirm_code");
+      toast.info("Código de recuperación generado. Debes guardarlo y confirmarlo para activar.");
+    } catch (err: any) {
+      toast.error(err?.message || "Error al generar claves criptográficas.");
+    } finally {
+      setIsSettingUp(false);
+    }
   };
 
-  const handleGuestLogin = () => {
-    const user = loginAsGuest();
-    toast.info(`Acceso local concedido: ${user.name}`);
+  // 3. Confirmar código de recuperación y activar bóveda
+  const handleConfirmAndActivate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!preparedMeta || !preparedDek) {
+      toast.error("Error de estado criptográfico. Reinicia la configuración.");
+      return;
+    }
+
+    try {
+      const cleanInput = normalizeRecoveryCode(confirmationCodeInput);
+      const cleanExpected = normalizeRecoveryCode(generatedCode);
+
+      if (cleanInput !== cleanExpected) {
+        toast.error("El código ingresado no coincide con el código de recuperación generado.");
+        return;
+      }
+
+      setIsSettingUp(true);
+      await activateFirstTimeSetup(preparedMeta, preparedDek);
+      toast.success("¡Bóveda criptográfica E2EE activada exitosamente!");
+    } catch (err: any) {
+      toast.error(err?.message || "Código inválido o error al activar.");
+    } finally {
+      setIsSettingUp(false);
+    }
+  };
+
+  // 4. Desbloqueo habitual con contraseña maestra
+  const handleUnlock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!unlockPassword) {
+      toast.error("Ingresa tu contraseña maestra.");
+      return;
+    }
+
+    setIsUnlocking(true);
+    try {
+      await unlockSession(unlockPassword);
+      toast.success("Bóveda clínica desbloqueada.");
+      setUnlockPassword("");
+    } catch (err: any) {
+      toast.error(err?.message || "Contraseña maestra incorrecta.");
+    } finally {
+      setIsUnlocking(false);
+    }
+  };
+
+  // 5. Recuperación con Código de Emergencia
+  const handleRecovery = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!recoveryCodeInput.trim()) {
+      toast.error("Ingresa el código de recuperación.");
+      return;
+    }
+    if (recoveredNewPassword.length < MIN_PASSWORD_LENGTH) {
+      toast.error(`La nueva contraseña debe tener al menos ${MIN_PASSWORD_LENGTH} caracteres.`);
+      return;
+    }
+
+    setIsUnlocking(true);
+    try {
+      await recoverSession(recoveryCodeInput, recoveredNewPassword);
+      toast.success("Contraseña reestablecida y bóveda desbloqueada.");
+      setIsRecovering(false);
+      setRecoveryCodeInput("");
+      setRecoveredNewPassword("");
+    } catch (err: any) {
+      toast.error(err?.message || "Código de recuperación inválido.");
+    } finally {
+      setIsUnlocking(false);
+    }
   };
 
   return (
     <div className="relative min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-background via-muted/40 to-primary-soft/30 overflow-hidden">
-      {/* Background decorative light blobs */}
+      {/* Luces de fondo decorativas */}
       <div className="absolute top-1/4 -left-20 w-80 h-80 rounded-full bg-primary/10 blur-3xl pointer-events-none" />
       <div className="absolute bottom-1/4 -right-20 w-96 h-96 rounded-full bg-accent/20 blur-3xl pointer-events-none" />
 
-      <div className="relative w-full max-w-md">
-        {/* Main Login Card */}
+      <div className="relative w-full max-w-lg">
+        {/* Banner de UID tras autenticarse con Google */}
+        {isAuthenticated && user?.uid && (
+          <div className="mb-4 rounded-xl border border-primary/30 bg-primary/10 p-3.5 text-xs shadow-sm flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <span className="font-bold text-foreground block">Tu UID de Firebase Auth:</span>
+              <code className="text-primary font-mono text-[11px] truncate block select-all">
+                {user.uid}
+              </code>
+            </div>
+            <button
+              onClick={copyUidToClipboard}
+              className="btn-outline btn-sm text-[11px] h-7 px-2.5 flex items-center gap-1 shrink-0 bg-background hover:bg-muted"
+            >
+              <Copy className="size-3" /> Copiar UID
+            </button>
+          </div>
+        )}
+
+        {/* Tarjeta Principal */}
         <div className="card p-7 sm:p-9 border border-border/80 shadow-2xl backdrop-blur-sm bg-card/95">
-          {/* Clinic Brand Header */}
-          <div className="text-center mb-8">
-            <div className="inline-flex items-center justify-center p-3 mb-4 rounded-2xl bg-primary/10 border border-primary/20 shadow-sm">
+          {/* Header de la Clínica */}
+          <div className="text-center mb-6">
+            <div className="inline-flex items-center justify-center p-3 mb-3 rounded-2xl bg-primary/10 border border-primary/20 shadow-sm">
               <img
                 src="/icon-192.png"
                 alt="FisioGestión"
-                className="w-14 h-14 rounded-xl object-contain shadow-sm"
+                className="w-12 h-12 rounded-xl object-contain shadow-sm"
               />
             </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground">
+            <h1 className="text-2xl font-extrabold tracking-tight text-foreground">
               FisioGestión
             </h1>
-            <p className="text-sm font-semibold text-primary mt-0.5">
-              Ft. Camila Suárez · Fisioterapeuta
-            </p>
-            <p className="text-xs text-muted-foreground mt-1">
-              Plataforma de Historias Clínicas, Agenda y Pagos
+            <p className="text-xs font-semibold text-primary mt-0.5">
+              Ft. Camila Suárez · Bóveda Cifrada E2EE
             </p>
           </div>
 
-          {/* Action: Google Sign In */}
-          <div className="space-y-4">
-            <button
-              onClick={handleGoogleLogin}
-              disabled={loading}
-              className="w-full flex items-center justify-center gap-3 py-3.5 px-4 rounded-xl border border-border bg-card hover:bg-muted/70 active:scale-[0.99] transition-all font-semibold text-sm text-foreground shadow-sm hover:shadow group cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
-            >
-              {loading ? (
-                <div className="flex items-center gap-2">
-                  <div className="size-4 border-2 border-primary border-t-transparent rounded-full animate-spin" />
-                  <span>Conectando con Google...</span>
-                </div>
-              ) : (
-                <>
-                  <svg className="size-5 shrink-0 transition-transform group-hover:scale-105" viewBox="0 0 24 24">
-                    <path
-                      fill="#4285F4"
-                      d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-                    />
-                    <path
-                      fill="#34A853"
-                      d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-                    />
-                    <path
-                      fill="#FBBC05"
-                      d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
-                    />
-                    <path
-                      fill="#EA4335"
-                      d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
-                    />
-                  </svg>
-                  <span>Iniciar sesión con Gmail</span>
-                </>
-              )}
-            </button>
-
-            {/* Quick Guest / Offline access for demo/testing */}
-            <div className="pt-1">
+          {/* CASO 1: NO AUTENTICADO EN GOOGLE */}
+          {!isAuthenticated ? (
+            <div className="space-y-4">
+              <p className="text-xs text-muted-foreground text-center mb-2">
+                Inicia sesión con tu cuenta de Google autorizada en Firebase.
+              </p>
               <button
-                type="button"
-                onClick={handleGuestLogin}
-                className="w-full text-xs text-muted-foreground hover:text-foreground py-1.5 transition-colors text-center inline-flex items-center justify-center gap-1.5 group"
+                onClick={handleGoogleLogin}
+                disabled={loading}
+                className="w-full flex items-center justify-center gap-3 py-3.5 px-4 rounded-xl border border-border bg-card hover:bg-muted/70 active:scale-[0.99] transition-all font-semibold text-sm text-foreground shadow-sm hover:shadow group cursor-pointer disabled:opacity-60"
               >
-                <span>Acceder en modo local (sin Google)</span>
-                <ArrowRight className="size-3 group-hover:translate-x-0.5 transition-transform" />
-              </button>
-            </div>
-          </div>
-
-          {/* Privacy & Security Features */}
-          <div className="mt-7 pt-6 border-t border-border/70 space-y-2.5">
-            <div className="flex items-start gap-2.5 text-xs text-muted-foreground">
-              <ShieldCheck className="size-4 text-primary shrink-0 mt-0.5" />
-              <span>
-                <b>Cifrado AES de grado médico:</b> Tus expedientes clínicos están cifrados localmente en este navegador.
-              </span>
-            </div>
-            <div className="flex items-start gap-2.5 text-xs text-muted-foreground">
-              <Cloud className="size-4 text-primary shrink-0 mt-0.5" />
-              <span>
-                <b>Google Drive:</b> Copias de seguridad automáticas directo a tu cuenta de Google sin servidores intermedios.
-              </span>
-            </div>
-          </div>
-
-          {/* Google OAuth Configuration Accordion / Section */}
-          <div className="mt-6 pt-5 border-t border-border/70">
-            <div className="flex items-center justify-between text-xs">
-              <span className="flex items-center gap-1.5 font-semibold text-muted-foreground">
-                <KeyRound className="size-3.5" />
-                Configuración OAuth de Google
-              </span>
-              <button
-                type="button"
-                onClick={() => setShowConfig(!showConfig)}
-                className="text-primary hover:underline font-medium"
-              >
-                {showConfig ? "Ocultar" : clientId ? "Ver ID" : "Configurar ID"}
-              </button>
-            </div>
-
-            {showConfig && (
-              <div className="mt-3 p-3.5 rounded-xl bg-muted/60 border border-border/70 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-medium text-foreground">ID de Cliente (Web App)</span>
-                  <button
-                    type="button"
-                    onClick={() => setShowHelp(!showHelp)}
-                    className="inline-flex items-center gap-1 text-[11px] text-primary hover:underline"
-                  >
-                    <HelpCircle className="size-3" /> ¿Cómo obtenerlo?
-                  </button>
-                </div>
-
-                {showHelp && (
-                  <div className="p-3 text-[11px] leading-relaxed rounded-lg bg-card border border-border/60 text-muted-foreground space-y-1.5">
-                    <p className="font-semibold text-foreground">Pasos en Google Cloud Console (100% gratis):</p>
-                    <ol className="list-decimal pl-4 space-y-1">
-                      <li>Crea un proyecto en <a href="https://console.cloud.google.com" target="_blank" rel="noreferrer" className="text-primary underline">console.cloud.google.com</a>.</li>
-                      <li>En <b>Credenciales</b>, pulsa <b>Crear credenciales → ID de cliente de OAuth</b>.</li>
-                      <li>Selecciona tipo <b>Aplicación web</b>.</li>
-                      <li>En <b>Orígenes de JavaScript autorizados</b>, añade:
-                        <code className="block mt-0.5 px-1.5 py-0.5 rounded bg-muted font-mono text-[10px] text-foreground">http://localhost:8080</code>
-                      </li>
-                      <li>Copia el ID resultante y pégalo aquí abajo.</li>
-                    </ol>
+                {loading ? (
+                  <div className="flex items-center gap-2">
+                    <div className="size-4 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+                    <span>Conectando con Google...</span>
                   </div>
+                ) : (
+                  <>
+                    <svg className="size-5 shrink-0 transition-transform group-hover:scale-105" viewBox="0 0 24 24">
+                      <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+                      <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+                      <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
+                      <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
+                    </svg>
+                    <span>Iniciar sesión con Google (Firebase Auth)</span>
+                  </>
                 )}
+              </button>
 
-                <form onSubmit={handleSaveCid} className="space-y-2">
-                  <input
-                    type="text"
-                    value={customCid}
-                    onChange={(e) => setCustomCid(e.target.value)}
-                    placeholder="xxxx.apps.googleusercontent.com"
-                    className="input text-xs font-mono h-9"
-                  />
-                  <div className="flex items-center justify-between gap-2">
-                    {clientId ? (
-                      <span className="inline-flex items-center gap-1 text-[11px] text-success">
-                        <CheckCircle2 className="size-3" /> Configurado
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 text-[11px] text-warning">
-                        <AlertCircle className="size-3" /> Requerido para login Google
-                      </span>
-                    )}
-                    <button type="submit" className="btn-primary btn-sm h-8 text-xs">
-                      Guardar ID
-                    </button>
-                  </div>
-                </form>
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={loginAsGuest}
+                  className="w-full text-xs text-muted-foreground hover:text-foreground py-1.5 transition-colors text-center inline-flex items-center justify-center gap-1.5 group"
+                >
+                  <span>Acceso local de prueba (Emulador / UID Dev)</span>
+                  <ArrowRight className="size-3 group-hover:translate-x-0.5 transition-transform" />
+                </button>
               </div>
-            )}
+            </div>
+          ) : cryptoState.isFirstTimeSetup ? (
+            /* CASO 2: PRIMER INGRESO (CONFIGURACIÓN INICIAL E2EE) */
+            <div className="space-y-4">
+              <div className="rounded-xl border border-primary/20 bg-primary/5 p-3.5 text-xs">
+                <div className="flex items-center gap-2 font-bold text-foreground">
+                  <Sparkles className="size-4 text-primary" />
+                  Primer Ingreso: Bóveda Cifrada E2EE
+                </div>
+                <p className="text-muted-foreground mt-1">
+                  Tus historias clínicas se cifran en tu navegador con una clave de 256 bits derivada con PBKDF2 (600.000 iteraciones). Ni Google ni los servidores pueden leer tus datos.
+                </p>
+              </div>
+
+              {setupStep === "password" ? (
+                <form onSubmit={handlePrepareSetup} className="space-y-3">
+                  <div>
+                    <label className="text-xs font-medium text-foreground block mb-1">
+                      Crea tu Contraseña Maestra (mínimo 12 caracteres):
+                    </label>
+                    <input
+                      type="password"
+                      className="input w-full text-sm"
+                      placeholder="Contraseña robusta (ej. MiFisioSegura2026!)"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-medium text-foreground block mb-1">
+                      Confirma tu Contraseña Maestra:
+                    </label>
+                    <input
+                      type="password"
+                      className="input w-full text-sm"
+                      placeholder="Repite la contraseña"
+                      value={newPasswordConfirm}
+                      onChange={(e) => setNewPasswordConfirm(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={isSettingUp || newPassword.length < MIN_PASSWORD_LENGTH}
+                    className="btn-primary w-full text-sm py-2.5 flex items-center justify-center gap-2 mt-2"
+                  >
+                    {isSettingUp ? (
+                      <>
+                        <RefreshCw className="size-4 animate-spin" />
+                        <span>Derivando claves con 600.000 iteraciones...</span>
+                      </>
+                    ) : (
+                      <>
+                        <KeyRound className="size-4" />
+                        <span>Generar Claves y Código de Recuperación</span>
+                      </>
+                    )}
+                  </button>
+                </form>
+              ) : (
+                /* PASO 2: MOSTRAR CÓDIGO DE RECUPERACIÓN UNA SOLA VEZ Y EXIGIR CONFIRMARLO */
+                <form onSubmit={handleConfirmAndActivate} className="space-y-4">
+                  <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-950 dark:text-amber-200">
+                    <div className="flex items-center gap-1.5 font-bold mb-1">
+                      <AlertTriangle className="size-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                      Código de Recuperación de Emergencia (160 bits)
+                    </div>
+                    <p className="text-[11px] leading-relaxed">
+                      Se mostrará <b>una sola vez</b>. Si olvidas tu contraseña, este código es la <b>única forma</b> de recuperar tus expedientes. Cópialo o anótalo en papel.
+                    </p>
+
+                    <div className="mt-3 p-2.5 rounded-lg bg-card border border-border font-mono text-xs text-center font-bold text-foreground tracking-wider select-all break-all">
+                      {generatedCode}
+                    </div>
+
+                    <div className="mt-2 flex justify-end">
+                      <button
+                        type="button"
+                        onClick={copyRecoveryCode}
+                        className="btn-outline btn-sm text-xs h-7 flex items-center gap-1 bg-card"
+                      >
+                        <Copy className="size-3" /> Copiar Código
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-semibold text-foreground block mb-1">
+                      Confirmación obligatoria: escribe o pega el código para continuar:
+                    </label>
+                    <input
+                      type="text"
+                      className="input w-full text-xs font-mono text-center uppercase tracking-wider"
+                      placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"
+                      value={confirmationCodeInput}
+                      onChange={(e) => setConfirmationCodeInput(e.target.value)}
+                      required
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={isSettingUp || !confirmationCodeInput.trim()}
+                    className="btn-primary w-full text-sm py-2.5 flex items-center justify-center gap-2"
+                  >
+                    {isSettingUp ? (
+                      <>
+                        <RefreshCw className="size-4 animate-spin" />
+                        <span>Activando Bóveda en Firestore...</span>
+                      </>
+                    ) : (
+                      <>
+                        <CheckCircle2 className="size-4" />
+                        <span>Confirmar y Activar Bóveda Cifrada</span>
+                      </>
+                    )}
+                  </button>
+                </form>
+              )}
+            </div>
+          ) : isRecovering ? (
+            /* CASO 3: RECUPERACIÓN CON CÓDIGO DE EMERGENCIA */
+            <form onSubmit={handleRecovery} className="space-y-3">
+              <div className="rounded-xl border border-destructive/20 bg-destructive/5 p-3 text-xs text-muted-foreground">
+                <span className="font-bold text-foreground block mb-0.5">Recuperación de Emergencia</span>
+                Ingresa tu código de 32 caracteres (8 bloques de 4) para asignar una nueva contraseña sin perder tus historias clínicas.
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-foreground block mb-1">
+                  Código de Recuperación:
+                </label>
+                <input
+                  type="text"
+                  className="input w-full text-xs font-mono text-center uppercase tracking-wider"
+                  placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"
+                  value={recoveryCodeInput}
+                  onChange={(e) => setRecoveryCodeInput(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-foreground block mb-1">
+                  Nueva Contraseña Maestra (mínimo 12 caracteres):
+                </label>
+                <input
+                  type="password"
+                  className="input w-full text-sm"
+                  placeholder="Nueva contraseña robusta"
+                  value={recoveredNewPassword}
+                  onChange={(e) => setRecoveredNewPassword(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setIsRecovering(false)}
+                  className="btn-outline flex-1 text-xs"
+                >
+                  Volver al Login
+                </button>
+                <button
+                  type="submit"
+                  disabled={isUnlocking}
+                  className="btn-primary flex-1 text-xs"
+                >
+                  {isUnlocking ? "Desbloqueando..." : "Reestablecer"}
+                </button>
+              </div>
+            </form>
+          ) : (
+            /* CASO 4: DESBLOQUEO HABITUAL (USUARIO EXISTENTE) */
+            <form onSubmit={handleUnlock} className="space-y-4">
+              <div className="text-center">
+                <div className="inline-flex p-2.5 rounded-full bg-primary/10 text-primary mb-1">
+                  <Lock className="size-5" />
+                </div>
+                <h2 className="text-base font-bold text-foreground">Bóveda Clínica Bloqueada</h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Ingresa tu contraseña maestra para descifrar expedientes y agenda.
+                </p>
+              </div>
+
+              <div className="relative">
+                <input
+                  type={showUnlockPassword ? "text" : "password"}
+                  className="input w-full text-sm pr-10"
+                  placeholder="Contraseña Maestra"
+                  value={unlockPassword}
+                  onChange={(e) => setUnlockPassword(e.target.value)}
+                  autoFocus
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowUnlockPassword(!showUnlockPassword)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                >
+                  {showUnlockPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                </button>
+              </div>
+
+              <button
+                type="submit"
+                disabled={isUnlocking || !unlockPassword}
+                className="btn-primary w-full text-sm py-2.5 flex items-center justify-center gap-2"
+              >
+                {isUnlocking ? (
+                  <>
+                    <RefreshCw className="size-4 animate-spin" />
+                    <span>Desbloqueando con PBKDF2...</span>
+                  </>
+                ) : (
+                  <>
+                    <KeyRound className="size-4" />
+                    <span>Desbloquear Expedientes</span>
+                  </>
+                )}
+              </button>
+
+              <div className="flex items-center justify-between text-[11px] pt-1">
+                <button
+                  type="button"
+                  onClick={() => setIsRecovering(true)}
+                  className="text-primary hover:underline"
+                >
+                  ¿Olvidaste tu contraseña? Usa tu código
+                </button>
+                <button
+                  type="button"
+                  onClick={logout}
+                  className="text-muted-foreground hover:text-destructive"
+                >
+                  Cambiar de cuenta
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* Footer de Seguridad */}
+          <div className="mt-6 pt-5 border-t border-border/70 space-y-2">
+            <div className="flex items-start gap-2 text-xs text-muted-foreground">
+              <ShieldCheck className="size-4 text-emerald-600 shrink-0 mt-0.5" />
+              <span>
+                <b>Cero Conocimiento (Zero-Knowledge):</b> La clave DEK solo vive en memoria con <code>extractable: false</code>. Se destruye tras 20 min de inactividad.
+              </span>
+            </div>
           </div>
         </div>
 
-        {/* Footer info */}
-        <div className="text-center mt-4">
+        {/* Info pie */}
+        <div className="text-center mt-3">
           <p className="text-[11px] text-muted-foreground">
-            FisioGestión &copy; {new Date().getFullYear()} · Seguro, privado y sin costes de servidores
+            FisioGestión &copy; {new Date().getFullYear()} · Conectado a Firestore (Spark $0)
           </p>
         </div>
       </div>

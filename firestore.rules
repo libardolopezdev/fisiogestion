@@ -1,0 +1,199 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Función única de autorización para el propietario/profesional autorizado
+    function isOwner() {
+      return request.auth != null && request.auth.uid == "dev-fisiogestion-owner-uid";
+    }
+
+    function isServerTimestamp(val) {
+      return val == request.time;
+    }
+
+    // 0. Denegación estricta por defecto: nada que no esté declarado expresamente abajo se puede leer o escribir
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 1. Colección de Pacientes (patients)
+    match /patients/{patientId} {
+      allow read: if isOwner();
+      allow create: if isOwner()
+        && request.resource.data.keys().hasOnly(['id', 'is_active', 'cipher_text', 'iv', 'created_at', 'updated_at'])
+        && request.resource.data.id == patientId
+        && request.resource.data.is_active is bool
+        && request.resource.data.cipher_text is string
+        && request.resource.data.iv is string
+        && isServerTimestamp(request.resource.data.updated_at);
+      allow update: if isOwner()
+        && request.resource.data.keys().hasOnly(['id', 'is_active', 'cipher_text', 'iv', 'created_at', 'updated_at'])
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.created_at == resource.data.created_at
+        && isServerTimestamp(request.resource.data.updated_at);
+      // Baja física prohibida: custodia de historias clínicas (solo baja lógica con is_active: false)
+      allow delete: if false;
+    }
+
+    // 2. Planes de Pacientes (patient_plans)
+    match /patient_plans/{planId} {
+      allow read: if isOwner();
+      allow create: if isOwner()
+        && request.resource.data.keys().hasOnly(['id', 'patient_id', 'status', 'cipher_text', 'iv', 'created_at', 'updated_at'])
+        && request.resource.data.id == planId
+        && request.resource.data.patient_id is string
+        && request.resource.data.cipher_text is string
+        && request.resource.data.iv is string
+        && isServerTimestamp(request.resource.data.updated_at);
+      allow update: if isOwner()
+        && request.resource.data.keys().hasOnly(['id', 'patient_id', 'status', 'cipher_text', 'iv', 'created_at', 'updated_at'])
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.patient_id == resource.data.patient_id
+        && request.resource.data.created_at == resource.data.created_at
+        && isServerTimestamp(request.resource.data.updated_at);
+      allow delete: if isOwner();
+    }
+
+    // 3. Citas / Agenda (appointments)
+    match /appointments/{appointmentId} {
+      allow read: if isOwner();
+      allow create: if isOwner()
+        && request.resource.data.keys().hasOnly(['id', 'patient_id', 'plan_id', 'start_time', 'status', 'modality', 'cipher_text', 'iv', 'created_at', 'updated_at'])
+        && request.resource.data.id == appointmentId
+        && request.resource.data.patient_id is string
+        && request.resource.data.cipher_text is string
+        && request.resource.data.iv is string
+        && isServerTimestamp(request.resource.data.updated_at);
+      allow update: if isOwner()
+        && request.resource.data.keys().hasOnly(['id', 'patient_id', 'plan_id', 'start_time', 'status', 'modality', 'cipher_text', 'iv', 'created_at', 'updated_at'])
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.patient_id == resource.data.patient_id
+        && request.resource.data.created_at == resource.data.created_at
+        && isServerTimestamp(request.resource.data.updated_at);
+      allow delete: if isOwner();
+    }
+
+    // 4. Evaluaciones Clínicas (evaluations)
+    match /evaluations/{evaluationId} {
+      allow read: if isOwner();
+      allow create: if isOwner()
+        && request.resource.data.keys().hasOnly(['id', 'patient_id', 'type', 'date', 'is_locked', 'signed_at', 'signed_by', 'integrity_hash', 'cipher_text', 'iv', 'created_at', 'updated_at'])
+        && request.resource.data.id == evaluationId
+        && request.resource.data.is_locked is bool
+        && request.resource.data.cipher_text is string
+        && request.resource.data.iv is string
+        && isServerTimestamp(request.resource.data.updated_at)
+        && (
+          request.resource.data.is_locked == false
+          || (
+            request.resource.data.is_locked == true
+            && request.resource.data.signed_at != null
+            && request.resource.data.integrity_hash is string
+            && request.resource.data.integrity_hash.matches('^[a-f0-9]{64}$')
+          )
+        );
+      allow update: if isOwner()
+        && resource.data.is_locked == false
+        && request.resource.data.keys().hasOnly(['id', 'patient_id', 'type', 'date', 'is_locked', 'signed_at', 'signed_by', 'integrity_hash', 'cipher_text', 'iv', 'created_at', 'updated_at'])
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.patient_id == resource.data.patient_id
+        && request.resource.data.created_at == resource.data.created_at
+        && isServerTimestamp(request.resource.data.updated_at)
+        && (
+          request.resource.data.is_locked == false
+          || (
+            request.resource.data.is_locked == true
+            && request.resource.data.signed_at != null
+            && request.resource.data.integrity_hash is string
+            && request.resource.data.integrity_hash.matches('^[a-f0-9]{64}$')
+          )
+        );
+      allow delete: if isOwner() && resource.data.is_locked == false;
+    }
+
+    // 5. Evoluciones de Consulta (encounters)
+    match /encounters/{encounterId} {
+      allow read: if isOwner();
+      allow create: if isOwner()
+        && request.resource.data.keys().hasOnly(['id', 'patient_id', 'appointment_id', 'date', 'is_locked', 'signed_at', 'integrity_hash', 'cipher_text', 'iv', 'created_at', 'updated_at'])
+        && request.resource.data.id == encounterId
+        && request.resource.data.is_locked is bool
+        && request.resource.data.cipher_text is string
+        && request.resource.data.iv is string
+        && isServerTimestamp(request.resource.data.updated_at)
+        && (
+          request.resource.data.is_locked == false
+          || (
+            request.resource.data.is_locked == true
+            && request.resource.data.signed_at != null
+            && request.resource.data.integrity_hash is string
+            && request.resource.data.integrity_hash.matches('^[a-f0-9]{64}$')
+          )
+        );
+      allow update: if isOwner()
+        && resource.data.is_locked == false
+        && request.resource.data.keys().hasOnly(['id', 'patient_id', 'appointment_id', 'date', 'is_locked', 'signed_at', 'integrity_hash', 'cipher_text', 'iv', 'created_at', 'updated_at'])
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.patient_id == resource.data.patient_id
+        && request.resource.data.created_at == resource.data.created_at
+        && isServerTimestamp(request.resource.data.updated_at)
+        && (
+          request.resource.data.is_locked == false
+          || (
+            request.resource.data.is_locked == true
+            && request.resource.data.signed_at != null
+            && request.resource.data.integrity_hash is string
+            && request.resource.data.integrity_hash.matches('^[a-f0-9]{64}$')
+          )
+        );
+      allow delete: if isOwner() && resource.data.is_locked == false;
+    }
+
+    // 6. Correcciones y Anexos (encounter_corrections) - Exige evolución existente y firmada
+    match /encounter_corrections/{correctionId} {
+      allow read: if isOwner();
+      allow create: if isOwner()
+        && request.resource.data.keys().hasOnly(['id', 'encounter_id', 'author', 'created_at', 'cipher_text', 'iv'])
+        && request.resource.data.id == correctionId
+        && request.resource.data.encounter_id is string
+        && request.resource.data.author is string
+        && request.resource.data.cipher_text is string
+        && request.resource.data.iv is string
+        && isServerTimestamp(request.resource.data.created_at)
+        && exists(/databases/$(database)/documents/encounters/$(request.resource.data.encounter_id))
+        && get(/databases/$(database)/documents/encounters/$(request.resource.data.encounter_id)).data.is_locked == true;
+      allow update: if false; // Inmutable
+      allow delete: if false; // Inmutable
+    }
+
+    // 7. Pagos (payments)
+    match /payments/{paymentId} {
+      allow read: if isOwner();
+      allow create: if isOwner()
+        && request.resource.data.keys().hasOnly(['id', 'patient_id', 'plan_id', 'appointment_id', 'date', 'cipher_text', 'iv', 'created_at', 'updated_at'])
+        && request.resource.data.id == paymentId
+        && request.resource.data.patient_id is string
+        && request.resource.data.cipher_text is string
+        && request.resource.data.iv is string
+        && isServerTimestamp(request.resource.data.updated_at);
+      allow update: if isOwner()
+        && request.resource.data.keys().hasOnly(['id', 'patient_id', 'plan_id', 'appointment_id', 'date', 'cipher_text', 'iv', 'created_at', 'updated_at'])
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.patient_id == resource.data.patient_id
+        && request.resource.data.created_at == resource.data.created_at
+        && isServerTimestamp(request.resource.data.updated_at);
+      allow delete: if isOwner();
+    }
+
+    // 8. Metadatos Criptográficos de Clave Maestra (user_crypto_keys)
+    match /user_crypto_keys/{keyId} {
+      allow read: if isOwner();
+      allow create, update: if isOwner()
+        && request.resource.data.keys().hasOnly(['salt_pass', 'iterations', 'salt_recovery', 'wrapped_dek_pass', 'wrapped_dek_recovery', 'created_at', 'updated_at'])
+        && request.resource.data.iterations is int
+        && request.resource.data.iterations >= 600000
+        && isServerTimestamp(request.resource.data.updated_at);
+      allow delete: if false;
+    }
+  }
+}

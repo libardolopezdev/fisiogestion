@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react";
 import { purgeAllDrafts, destroyDraftSessionKey } from "./draftSecurity";
+import { auth, loginWithGoogleFirebase, logoutFirebase, onAuthStateChanged, User } from "./firebase";
+import { initCryptoSession, clearCryptoSession, getCryptoSessionState, CryptoSessionState } from "./cryptoSession";
 
 export interface AuthUser {
+  uid: string;
   email: string;
   name: string;
   picture?: string;
@@ -11,27 +14,6 @@ export interface AuthUser {
 }
 
 const AUTH_STORAGE_KEY = "fg_auth_user";
-const TOKEN_STORAGE_KEY = "fg_google_token";
-const TOKEN_EXP_STORAGE_KEY = "fg_google_token_exp";
-
-declare global {
-  interface Window {
-    google?: any;
-  }
-}
-
-export function getClientId(): string {
-  return (
-    localStorage.getItem("fg_google_client_id") ||
-    (typeof import.meta !== "undefined" && import.meta.env?.["VITE_GOOGLE_CLIENT_ID"]) ||
-    ""
-  );
-}
-
-export function setClientId(v: string) {
-  localStorage.setItem("fg_google_client_id", v.trim());
-  window.dispatchEvent(new Event("fg-auth-changed"));
-}
 
 export function getUserDisplayName(name?: string): string {
   if (!name) return "Ft. Camila Suárez";
@@ -64,153 +46,105 @@ export function getAuthUser(): AuthUser | null {
   }
 }
 
-export function getAuthToken(): string | null {
-  if (typeof window === "undefined") return null;
-  const exp = Number(localStorage.getItem(TOKEN_EXP_STORAGE_KEY) || 0);
-  if (exp && Date.now() > exp) {
-    return null;
+export function setAuthUserLocal(user: AuthUser | null): void {
+  if (typeof window === "undefined") return;
+  if (user) {
+    localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(user));
+  } else {
+    localStorage.removeItem(AUTH_STORAGE_KEY);
   }
-  return localStorage.getItem(TOKEN_STORAGE_KEY);
-}
-
-export function loadGis(): Promise<void> {
-  if (typeof window === "undefined") return Promise.resolve();
-  if (window.google?.accounts?.oauth2) return Promise.resolve();
-  return new Promise((res, rej) => {
-    const existing = document.getElementById("google-gis-script");
-    if (existing) {
-      existing.addEventListener("load", () => res());
-      existing.addEventListener("error", () => rej(new Error("No se pudo cargar Google Identity Services")));
-      return;
-    }
-    const s = document.createElement("script");
-    s.id = "google-gis-script";
-    s.src = "https://accounts.google.com/gsi/client";
-    s.async = true;
-    s.defer = true;
-    s.onload = () => res();
-    s.onerror = () =>
-      rej(new Error("No se pudo cargar Google Identity Services. Verifique su conexión o bloqueadores de anuncios."));
-    document.head.appendChild(s);
-  });
-}
-
-export async function signInWithGoogle(): Promise<AuthUser> {
-  const clientId = getClientId();
-  if (!clientId) {
-    throw new Error("No hay un ID de cliente de Google configurado. Ingréselo en el formulario inferior.");
-  }
-  await loadGis();
-
-  return new Promise<AuthUser>((resolve, reject) => {
-    let settled = false;
-    try {
-      const client = window.google.accounts.oauth2.initTokenClient({
-        client_id: clientId,
-        scope:
-          "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile openid",
-        callback: async (resp: any) => {
-          if (settled) return;
-          if (resp.error) {
-            settled = true;
-            return reject(new Error(resp.error_description || resp.error || "Inicio de sesión cancelado"));
-          }
-          try {
-            const token = resp.access_token;
-            const expiresIn = Number(resp.expires_in || 3600);
-            const expiresAt = Date.now() + (expiresIn - 60) * 1000;
-
-            const res = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
-              headers: { Authorization: `Bearer ${token}` },
-            });
-            if (!res.ok) {
-              throw new Error("Google devolvió error al consultar el perfil de usuario");
-            }
-            const info = await res.json();
-
-            const user: AuthUser = {
-              email: info.email || "",
-              name: info.name || info.given_name || info.email?.split("@")[0] || "Usuario",
-              picture: info.picture || "",
-              sub: info.sub || "",
-              isLocalGuest: false,
-              loggedAt: new Date().toISOString(),
-            };
-
-            localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(user));
-            localStorage.setItem("fg_google_email", user.email);
-            localStorage.setItem(TOKEN_STORAGE_KEY, token);
-            localStorage.setItem(TOKEN_EXP_STORAGE_KEY, String(expiresAt));
-
-            window.dispatchEvent(new Event("fg-auth-changed"));
-            settled = true;
-            resolve(user);
-          } catch (e) {
-            settled = true;
-            reject(e as Error);
-          }
-        },
-      });
-
-      client.requestAccessToken({ prompt: "consent" });
-    } catch (e) {
-      settled = true;
-      reject(new Error("No se pudo iniciar el flujo de Google OAuth: " + (e as Error).message));
-    }
-  });
+  window.dispatchEvent(new Event("fg-auth-changed"));
 }
 
 export function signInAsGuest(): AuthUser {
   const user: AuthUser = {
+    uid: "dev-fisiogestion-owner-uid",
     email: "camila.suarez@fisiogestion.local",
     name: "Ft. Camila Suárez",
     isLocalGuest: true,
     loggedAt: new Date().toISOString(),
   };
-  localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(user));
-  window.dispatchEvent(new Event("fg-auth-changed"));
+  setAuthUserLocal(user);
+  initCryptoSession(user.uid).catch(console.error);
   return user;
 }
 
-export function signOut(): void {
-  const token = localStorage.getItem(TOKEN_STORAGE_KEY);
-  if (token && window.google?.accounts?.oauth2?.revoke) {
-    try {
-      window.google.accounts.oauth2.revoke(token, () => {});
-    } catch {
-      // Ignorar fallo de revocación si ya expiró
-    }
-  }
-  // Destruir clave de sesión y purgar borradores cifrados de evaluación
+export async function signOut(): Promise<void> {
+  clearCryptoSession();
   destroyDraftSessionKey();
   purgeAllDrafts();
 
-  localStorage.removeItem(AUTH_STORAGE_KEY);
-  localStorage.removeItem(TOKEN_STORAGE_KEY);
-  localStorage.removeItem(TOKEN_EXP_STORAGE_KEY);
-  localStorage.removeItem("fg_google_email");
-  window.dispatchEvent(new Event("fg-auth-changed"));
+  try {
+    await logoutFirebase();
+  } catch {
+    // Modo offline
+  }
+
+  setAuthUserLocal(null);
 }
 
 export function useAuth() {
   const [user, setUser] = useState<AuthUser | null>(() => getAuthUser());
+  const [cryptoState, setCryptoState] = useState<CryptoSessionState>(() => getCryptoSessionState());
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    const sync = () => setUser(getAuthUser());
+    const sync = () => {
+      setUser(getAuthUser());
+      setCryptoState(getCryptoSessionState());
+    };
     window.addEventListener("fg-auth-changed", sync);
+    window.addEventListener("fg-crypto-state-changed", sync);
     window.addEventListener("storage", sync);
+
+    // Escuchar cambios de Firebase Auth
+    const unsub = onAuthStateChanged(auth, async (fbUser: User | null) => {
+      if (fbUser) {
+        const u: AuthUser = {
+          uid: fbUser.uid,
+          email: fbUser.email || "",
+          name: getUserDisplayName(fbUser.displayName || fbUser.email?.split("@")[0] || "Usuario"),
+          picture: fbUser.photoURL || "",
+          isLocalGuest: false,
+          loggedAt: new Date().toISOString(),
+        };
+        setAuthUserLocal(u);
+        setUser(u);
+        await initCryptoSession(fbUser.uid);
+      } else {
+        const current = getAuthUser();
+        if (!current?.isLocalGuest) {
+          setAuthUserLocal(null);
+          setUser(null);
+        }
+      }
+      setCryptoState(getCryptoSessionState());
+    });
+
     return () => {
       window.removeEventListener("fg-auth-changed", sync);
+      window.removeEventListener("fg-crypto-state-changed", sync);
       window.removeEventListener("storage", sync);
+      unsub();
     };
   }, []);
 
   const loginWithGoogle = async () => {
     setLoading(true);
     try {
-      const u = await signInWithGoogle();
+      const fbUser = await loginWithGoogleFirebase();
+      const u: AuthUser = {
+        uid: fbUser.uid,
+        email: fbUser.email || "",
+        name: getUserDisplayName(fbUser.displayName || fbUser.email?.split("@")[0] || "Usuario"),
+        picture: fbUser.photoURL || "",
+        isLocalGuest: false,
+        loggedAt: new Date().toISOString(),
+      };
+      setAuthUserLocal(u);
       setUser(u);
+      await initCryptoSession(fbUser.uid);
+      setCryptoState(getCryptoSessionState());
       return u;
     } finally {
       setLoading(false);
@@ -223,19 +157,18 @@ export function useAuth() {
     return u;
   };
 
-  const logout = () => {
-    signOut();
+  const logout = async () => {
+    await signOut();
     setUser(null);
   };
 
   return {
     user,
     isAuthenticated: !!user,
+    cryptoState,
     loading,
     loginWithGoogle,
     loginAsGuest,
     logout,
-    clientId: getClientId(),
-    setClientId,
   };
 }
