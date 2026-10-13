@@ -12,9 +12,11 @@
     "format": "prettier --write .",
     "test": "vitest run --exclude src/test/firestore-rules.test.ts --exclude src/test/e2e-firestore-e2ee.test.ts",
     "test:watch": "vitest --exclude src/test/firestore-rules.test.ts --exclude src/test/e2e-firestore-e2ee.test.ts",
-    "test:rules": "npx firebase-tools emulators:exec --only firestore \"npx vitest run src/test/firestore-rules.test.ts\"",
-    "test:e2e": "npx firebase-tools emulators:exec --only firestore \"npx vitest run src/test/e2e-firestore-e2ee.test.ts\"",
-    "test:all": "npx firebase-tools emulators:exec --only firestore \"npx vitest run\""
+    "rules:generate": "node scripts/generate-rules.mjs",
+    "deploy:rules": "node scripts/deploy-rules.mjs",
+    "test:rules": "node scripts/generate-rules.mjs dev && npx firebase-tools emulators:exec --only firestore \"npx vitest run src/test/firestore-rules.test.ts\"",
+    "test:e2e": "node scripts/generate-rules.mjs dev && npx firebase-tools emulators:exec --only firestore \"npx vitest run src/test/e2e-firestore-e2ee.test.ts\"",
+    "test:all": "node scripts/generate-rules.mjs dev && npx firebase-tools emulators:exec --only firestore \"npx vitest run\""
   },
   "overrides": {
     "rolldown": "1.2.1"

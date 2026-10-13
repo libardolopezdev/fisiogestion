@@ -18,8 +18,12 @@ let testEnv: RulesTestEnvironment;
 
 describe("Firestore Security Rules Tests", () => {
   beforeAll(async () => {
+    const templatePath = path.resolve(process.cwd(), "firestore.rules.template");
     const rulesPath = path.resolve(process.cwd(), "firestore.rules");
-    const rules = fs.readFileSync(rulesPath, "utf8");
+    const rawRules = fs.existsSync(templatePath)
+      ? fs.readFileSync(templatePath, "utf8")
+      : fs.readFileSync(rulesPath, "utf8");
+    const rules = rawRules.replace(/__OWNER_UID__/g, OWNER_UID);
 
     testEnv = await initializeTestEnvironment({
       projectId: PROJECT_ID,
@@ -828,16 +832,16 @@ describe("Firestore Security Rules Tests", () => {
 
   // 9. METADATOS CRIPTOGRÁFICOS: user_crypto_keys
   describe("Colección user_crypto_keys", () => {
-    it("permite guardar metadatos con 600.000 iteraciones o más", async () => {
+    it("permite guardar metadatos con 600.000 iteraciones y created_at como string ISO (cryptoSession)", async () => {
       const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore();
       await assertSucceeds(
-        setDoc(doc(ownerDb, "user_crypto_keys/auth_meta"), {
-          salt_pass: "salt_pass_base64",
+        setDoc(doc(ownerDb, `user_crypto_keys/${OWNER_UID}`), {
+          salt_pass: "salt_pass_base64_32bytes",
           iterations: 600000,
-          salt_recovery: "salt_rec_base64",
-          wrapped_dek_pass: "wrapped_pass_blob",
-          wrapped_dek_recovery: "wrapped_rec_blob",
-          created_at: new Date(),
+          salt_recovery: "salt_recovery_base64_32bytes",
+          wrapped_dek_pass: "wrapped_dek_pass_base64",
+          wrapped_dek_recovery: "wrapped_dek_recovery_base64",
+          created_at: new Date().toISOString(),
           updated_at: serverTimestamp(),
         })
       );
@@ -846,16 +850,61 @@ describe("Firestore Security Rules Tests", () => {
     it("deniega guardar metadatos con menos de 600.000 iteraciones", async () => {
       const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore();
       await assertFails(
-        setDoc(doc(ownerDb, "user_crypto_keys/auth_meta"), {
+        setDoc(doc(ownerDb, `user_crypto_keys/${OWNER_UID}`), {
           salt_pass: "salt_pass_base64",
           iterations: 10000, // Inseguro (< 600.000)
           salt_recovery: "salt_rec_base64",
           wrapped_dek_pass: "wrapped_pass_blob",
           wrapped_dek_recovery: "wrapped_rec_blob",
-          created_at: new Date(),
+          created_at: new Date().toISOString(),
           updated_at: serverTimestamp(),
         })
       );
     });
+
+    it("permite lectura exclusivamente al dueño autorizado y deniega a terceros", async () => {
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore();
+      const otherDb = testEnv.authenticatedContext(OTHER_UID).firestore();
+      const unauthDb = testEnv.unauthenticatedContext().firestore();
+
+      // Guardar con dueño
+      await assertSucceeds(
+        setDoc(doc(ownerDb, `user_crypto_keys/${OWNER_UID}`), {
+          salt_pass: "salt_pass_32b",
+          iterations: 600000,
+          salt_recovery: "salt_rec_32b",
+          wrapped_dek_pass: "wrapped_pass",
+          wrapped_dek_recovery: "wrapped_rec",
+          created_at: new Date().toISOString(),
+          updated_at: serverTimestamp(),
+        })
+      );
+
+      // Dueño puede leer
+      await assertSucceeds(getDoc(doc(ownerDb, `user_crypto_keys/${OWNER_UID}`)));
+
+      // Tercero o no autenticado denegado
+      await assertFails(getDoc(doc(otherDb, `user_crypto_keys/${OWNER_UID}`)));
+      await assertFails(getDoc(doc(unauthDb, `user_crypto_keys/${OWNER_UID}`)));
+    });
+
+    it("prohíbe el borrado de user_crypto_keys incluso por el dueño", async () => {
+      const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore();
+      await assertSucceeds(
+        setDoc(doc(ownerDb, `user_crypto_keys/${OWNER_UID}`), {
+          salt_pass: "salt_pass_32b",
+          iterations: 600000,
+          salt_recovery: "salt_rec_32b",
+          wrapped_dek_pass: "wrapped_pass",
+          wrapped_dek_recovery: "wrapped_rec",
+          created_at: new Date().toISOString(),
+          updated_at: serverTimestamp(),
+        })
+      );
+
+      // Intento de borrar denegado
+      await assertFails(deleteDoc(doc(ownerDb, `user_crypto_keys/${OWNER_UID}`)));
+    });
   });
 });
+

@@ -45,3 +45,8 @@ backups/
 firebase-export/
 .firebase/
 
+# Reglas generadas con UID real (no versionar; usar firestore.rules.template)
+firestore.rules
+firestore.*.rules
+*.generated.rules
+

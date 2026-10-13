@@ -44,8 +44,12 @@ let ownerFirestore: any;
 
 describe("E2E Firestore + E2EE con Datos Sintéticos", () => {
   beforeAll(async () => {
+    const templatePath = path.resolve(process.cwd(), "firestore.rules.template");
     const rulesPath = path.resolve(process.cwd(), "firestore.rules");
-    const rules = fs.readFileSync(rulesPath, "utf8");
+    const rawRules = fs.existsSync(templatePath)
+      ? fs.readFileSync(templatePath, "utf8")
+      : fs.readFileSync(rulesPath, "utf8");
+    const rules = rawRules.replace(/__OWNER_UID__/g, OWNER_UID);
 
     testEnv = await initializeTestEnvironment({
       projectId: PROJECT_ID,
