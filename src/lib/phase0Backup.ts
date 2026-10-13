@@ -1,6 +1,7 @@
 import { SCHEMA, TableName, db } from "./db";
 import { decrypt } from "./crypto";
-import { computeClinicalIntegrityHash } from "./e2eeCrypto";
+import { computeClinicalIntegrityHash, decryptDocument } from "./e2eeCrypto";
+import { getOperationalDek } from "./cryptoSession";
 
 export interface Phase0Diagnostics {
   tableCounts: Record<TableName, number>;
@@ -113,8 +114,15 @@ export async function createPhase0Backup(
   let maxDocBytes = 0;
   let maxDocTable = "";
 
+  let dek: CryptoKey | null = null;
+  try {
+    dek = getOperationalDek();
+  } catch {
+    dek = null;
+  }
+
   for (const t of tableNames) {
-    const rawRows = (await db().table(t).toArray()) as Array<{ id: string; data: string } & Record<string, unknown>>;
+    const rawRows = (await db().table(t).toArray()) as Array<{ id: string; data?: string; cipher_text?: string; iv?: string } & Record<string, unknown>>;
     tableCounts[t] = rawRows.length;
     totalRecords += rawRows.length;
     const records: unknown[] = [];
@@ -133,8 +141,24 @@ export async function createPhase0Backup(
         }
       }
 
-      // Descifrar el registro en memoria con la clave actual
-      const plainObj = decrypt<Record<string, unknown>>(r.data);
+      // Descifrar el registro en memoria
+      let plainObj: Record<string, unknown>;
+      if (r.cipher_text && r.iv) {
+        if (!dek) {
+          throw new Error("Bóveda criptográfica bloqueada: ingrese su contraseña maestra para generar el respaldo.");
+        }
+        plainObj = await decryptDocument<Record<string, unknown>>(
+          dek,
+          t,
+          r.id,
+          { cipher_text: r.cipher_text, iv: r.iv, v: 1 },
+          r
+        );
+      } else if (r.data) {
+        plainObj = decrypt<Record<string, unknown>>(r.data);
+      } else {
+        plainObj = r as Record<string, unknown>;
+      }
       records.push(plainObj);
 
       // Medir tamaño del documento en bytes
@@ -395,12 +419,36 @@ export async function testRestoreBackupInMemory(
     verifiedTableCounts[t] = backupList.length;
     totalVerified += backupList.length;
 
+    let liveDek: CryptoKey | null = null;
+    try {
+      liveDek = getOperationalDek();
+    } catch {
+      liveDek = null;
+    }
+
     // Leer registros vivos de IndexedDB (SOLO LECTURA)
-    const liveRawRows = (await db().table(t).toArray()) as Array<{ id: string; data: string } & Record<string, unknown>>;
+    const liveRawRows = (await db().table(t).toArray()) as Array<{ id: string; data?: string; cipher_text?: string; iv?: string } & Record<string, unknown>>;
     const liveHashMap = new Map<string, string>();
 
     for (const liveRow of liveRawRows) {
-      const plainLive = decrypt<Record<string, unknown>>(liveRow.data);
+      let plainLive: Record<string, unknown>;
+      if (liveRow.cipher_text && liveRow.iv) {
+        if (liveDek) {
+          plainLive = await decryptDocument<Record<string, unknown>>(
+            liveDek,
+            t,
+            liveRow.id,
+            { cipher_text: liveRow.cipher_text, iv: liveRow.iv, v: 1 },
+            liveRow
+          );
+        } else {
+          plainLive = liveRow;
+        }
+      } else if (liveRow.data) {
+        plainLive = decrypt<Record<string, unknown>>(liveRow.data);
+      } else {
+        plainLive = liveRow;
+      }
       const liveHash = await computeSha256Hex(canonicalJsonStringify(plainLive));
       liveHashMap.set(liveRow.id, liveHash);
     }

@@ -6,7 +6,9 @@
 import { computeIntegrityHash as computeClinicalIntegrityHashExisting } from "./draftSecurity";
 
 export const MIN_ITERATIONS = 600000;
+export const MAX_ITERATIONS = 5000000;
 export const MIN_PASSWORD_LENGTH = 12;
+export const MAX_PASSWORD_LENGTH = 256;
 
 // Alfabeto Base32 Crockford (32 símbolos sin ambigüedades: sin I, L, O, U)
 const CROCKFORD_BASE32_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -113,11 +115,14 @@ export function validatePassword(password: string): void {
   if (password.length < MIN_PASSWORD_LENGTH) {
     throw new Error(`La contraseña debe tener al menos ${MIN_PASSWORD_LENGTH} caracteres de longitud.`);
   }
+  if (password.length > MAX_PASSWORD_LENGTH) {
+    throw new Error(`La contraseña no puede exceder ${MAX_PASSWORD_LENGTH} caracteres de longitud.`);
+  }
 }
 
 /**
  * Valida los metadatos criptográficos leídos del servidor.
- * Impide ataques de degradación (downgrade) si un atacante intenta reducir las iteraciones.
+ * Impide ataques de degradación (downgrade) o sobrecarga por iteraciones excesivas.
  */
 export function validateCryptoMeta(meta: UserCryptoMeta): void {
   if (!meta || typeof meta !== "object") {
@@ -125,6 +130,9 @@ export function validateCryptoMeta(meta: UserCryptoMeta): void {
   }
   if (!meta.iterations || typeof meta.iterations !== "number" || meta.iterations < MIN_ITERATIONS) {
     throw new Error(`Parámetros criptográficos inseguros: iteraciones inferiores a ${MIN_ITERATIONS}.`);
+  }
+  if (meta.iterations > MAX_ITERATIONS) {
+    throw new Error(`Parámetros criptográficos inseguros: iteraciones (${meta.iterations}) superan el tope máximo de ${MAX_ITERATIONS}.`);
   }
   if (!meta.salt_pass || !meta.salt_recovery || !meta.wrapped_dek_pass || !meta.wrapped_dek_recovery) {
     throw new Error("Metadatos criptográficos incompletos: faltan parámetros de envoltura.");
@@ -171,6 +179,7 @@ export function normalizeRecoveryCode(rawCode: string): string {
     throw new Error("Código de recuperación inválido.");
   }
   const clean = rawCode
+    .normalize("NFKC")
     .trim()
     .toUpperCase()
     .replace(/[\s-]/g, "")
@@ -191,12 +200,14 @@ export function normalizeRecoveryCode(rawCode: string): string {
 
 /**
  * Deriva una clave de envoltura (KEK) usando PBKDF2-SHA256 con algoritmo AES-KW.
+ * Aplica normalización Unicode NFKC para garantizar que strings NFD y NFC deriven exactamente la misma KEK.
  */
 async function deriveKek(secret: string, salt: ArrayBuffer, iterations: number): Promise<CryptoKey> {
   const subtle = cryptoSubtle();
+  const normalizedSecret = secret.normalize("NFKC");
   const keyMaterial = await subtle.importKey(
     "raw",
-    new TextEncoder().encode(secret),
+    new TextEncoder().encode(normalizedSecret),
     "PBKDF2",
     false,
     ["deriveKey"]
@@ -234,6 +245,9 @@ export async function setupUserCrypto(
   validatePassword(password);
   if (iterations < MIN_ITERATIONS) {
     throw new Error(`Las iteraciones mínimas requeridas son ${MIN_ITERATIONS}.`);
+  }
+  if (iterations > MAX_ITERATIONS) {
+    throw new Error(`Las iteraciones (${iterations}) superan el tope máximo de ${MAX_ITERATIONS}.`);
   }
   const subtle = cryptoSubtle();
 
@@ -471,6 +485,9 @@ export async function encryptDocument<T extends Record<string, unknown>>(
   if (!collection || !id) {
     throw new Error("Colección e ID son obligatorios como Additional Authenticated Data (AAD).");
   }
+  if (!CLEAR_FIELDS_BY_COLLECTION[collection]) {
+    throw new Error(`Colección no permitida o desconocida en tabla E2EE: '${collection}'.`);
+  }
   const subtle = cryptoSubtle();
   const iv = getRandomValues(new Uint8Array(12)); // 96 bits IV aleatorio
   const aad = new TextEncoder().encode(`${collection}/${id}`);
@@ -502,13 +519,56 @@ export const CLEAR_FIELDS_BY_COLLECTION: Record<string, string[]> = {
   encounter_corrections: ["id", "encounter_id", "author", "created_at"],
   payments: ["id", "patient_id", "plan_id", "appointment_id", "date", "created_at"],
   user_crypto_keys: ["salt_pass", "iterations", "salt_recovery", "created_at"],
+  rescue_drafts: ["id", "collection", "original_id", "created_at"],
 };
+
+/**
+ * Función única de armado para documentos que se persistirán en Firestore:
+ * Extrae únicamente los campos en claro autorizados por CLEAR_FIELDS_BY_COLLECTION,
+ * asegura los tipos por defecto (ej. is_active: true, is_locked: false), y adjunta
+ * el payload cifrado (cipher_text e iv).
+ */
+export function buildFirestoreEncryptedDocument<T extends Record<string, unknown>>(
+  collection: string,
+  row: T,
+  encrypted: EncryptedPayload
+): Record<string, unknown> {
+  const allowed = CLEAR_FIELDS_BY_COLLECTION[collection];
+  if (!allowed) {
+    throw new Error(`Colección no permitida o desconocida en tabla E2EE: '${collection}'.`);
+  }
+
+  const out: Record<string, unknown> = {};
+  for (const k of allowed) {
+    if (k in row && row[k] !== undefined) {
+      out[k] = row[k];
+    } else {
+      out[k] = null;
+    }
+  }
+
+  // Reglas de negocio predeterminadas requeridas por la seguridad de Firestore
+  if (collection === "patients" && typeof out["is_active"] !== "boolean") {
+    out["is_active"] = true;
+  }
+  if ((collection === "evaluations" || collection === "encounters") && typeof out["is_locked"] !== "boolean") {
+    out["is_locked"] = false;
+  }
+
+  out["cipher_text"] = encrypted.cipher_text;
+  out["iv"] = encrypted.iv;
+
+  return out;
+}
+
+export const STRICT_ISO_8601_REGEX =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 
 /**
  * Normaliza valores antes de comparar:
  * - null y undefined son equivalentes (ausentes).
  * - Timestamps de Firestore o instancias Date se convierten a string ISO común.
- * - Strings de fecha ISO se estandarizan con Date.toISOString().
+ * - Strings de fecha ISO se estandarizan con Date.toISOString() tras validar con STRICT_ISO_8601_REGEX.
  */
 export function normalizeValueForComparison(val: unknown): unknown {
   if (val === null || val === undefined) {
@@ -526,8 +586,8 @@ export function normalizeValueForComparison(val: unknown): unknown {
   if (val instanceof Date) {
     return val.toISOString();
   }
-  // Fecha en string ISO
-  if (typeof val === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(val)) {
+  // Fecha en string ISO estricta
+  if (typeof val === "string" && STRICT_ISO_8601_REGEX.test(val)) {
     const d = new Date(val);
     if (!isNaN(d.getTime())) {
       return d.toISOString();
@@ -560,6 +620,10 @@ export async function decryptDocument<T extends Record<string, unknown>>(
   if (!payload || !payload.cipher_text || !payload.iv) {
     throw new Error("Payload cifrado inválido o incompleto.");
   }
+  const expectedFields = CLEAR_FIELDS_BY_COLLECTION[collection];
+  if (!expectedFields) {
+    throw new Error(`Colección no permitida o desconocida en tabla E2EE: '${collection}'.`);
+  }
   const subtle = cryptoSubtle();
   const iv = base64ToBuffer(payload.iv);
   const aad = new TextEncoder().encode(`${collection}/${id}`);
@@ -584,9 +648,6 @@ export async function decryptDocument<T extends Record<string, unknown>>(
 
   const decryptedText = new TextDecoder().decode(decryptedBuffer);
   const decrypted = JSON.parse(decryptedText) as T;
-
-  // Lista de campos en claro gobernada internamente dentro del módulo
-  const expectedFields = CLEAR_FIELDS_BY_COLLECTION[collection] ?? ["id"];
 
   for (const field of expectedFields) {
     // updated_at queda expresamente fuera de la verificación (lo asigna el servidor)

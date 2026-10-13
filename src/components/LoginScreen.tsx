@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
   ShieldCheck,
+  ShieldAlert,
   Lock,
   KeyRound,
   CheckCircle2,
@@ -15,6 +16,7 @@ import {
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth";
 import {
+  initCryptoSession,
   prepareFirstTimeSetup,
   activateFirstTimeSetup,
   unlockSession,
@@ -254,6 +256,29 @@ export function LoginScreen() {
                   <ArrowRight className="size-3 group-hover:translate-x-0.5 transition-transform" />
                 </button>
               </div>
+            </div>
+          ) : cryptoState.error ? (
+            /* CASO DE ERROR AL VERIFICAR CLAVES CRIPTOGRÁFICAS */
+            <div className="space-y-4">
+              <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-xs">
+                <div className="flex items-center gap-2 font-bold text-destructive">
+                  <ShieldAlert className="size-4 shrink-0" />
+                  <span>Error de Verificación Criptográfica</span>
+                </div>
+                <p className="text-foreground/90 font-medium mt-1.5 leading-relaxed">
+                  {cryptoState.error}
+                </p>
+                <p className="text-muted-foreground mt-2">
+                  Por seguridad estricta, no se permite el primer ingreso ni crear o sobrescribir claves mientras persista este error.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => user?.uid && initCryptoSession(user.uid)}
+                className="btn-outline w-full text-xs py-2"
+              >
+                Reintentar verificación
+              </button>
             </div>
           ) : cryptoState.isFirstTimeSetup ? (
             /* CASO 2: PRIMER INGRESO (CONFIGURACIÓN INICIAL E2EE) */

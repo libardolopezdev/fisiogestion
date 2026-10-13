@@ -1,3 +1,5 @@
+import fs from "fs";
+import path from "path";
 import { describe, it, expect } from "vitest";
 import {
   setupUserCrypto,
@@ -14,7 +16,12 @@ import {
   computeClinicalIntegrityHash,
   canonicalJsonStringify,
   MIN_ITERATIONS,
+  MAX_ITERATIONS,
   MIN_PASSWORD_LENGTH,
+  MAX_PASSWORD_LENGTH,
+  CLEAR_FIELDS_BY_COLLECTION,
+  buildFirestoreEncryptedDocument,
+  normalizeValueForComparison,
 } from "../lib/e2eeCrypto";
 import { computeIntegrityHash as existingClinicalComputeHash } from "../lib/draftSecurity";
 import { generateSyntheticDataset, FAKE_SIGNATURE_MAX_SIZE } from "../lib/syntheticData";
@@ -555,6 +562,179 @@ describe("Web Crypto API E2EE Cryptography Module", () => {
       expect(dataset.summary.totalRecords).toBeGreaterThanOrEqual(900);
       // Debe tardar menos de 2 segundos en generar ~1.000 registros completos con firmas y relaciones
       expect(t1 - t0).toBeLessThan(3000);
+    });
+  });
+
+  // 6. VALIDACIONES CRIPTOGRÁFICAS AVANZADAS Y PARIDAD CON FIRESTORE RULES (Puntos a a f)
+  describe("Validaciones Criptográficas y Paridad con Reglas", () => {
+    // (a) Error si la colección no está en la tabla
+    it("(a) rechaza con error explícito si la colección no está en CLEAR_FIELDS_BY_COLLECTION tanto al cifrar como al descifrar", async () => {
+      const { operationalDek } = await setupUserCrypto("ClaveSeguraValida2026!");
+
+      // Rechaza al cifrar
+      await expect(
+        encryptDocument(operationalDek, "coleccion_inexistente", "id-001", { campo: "valor" })
+      ).rejects.toThrow(/Colección no permitida o desconocida en tabla E2EE/);
+
+      // Rechaza al descifrar
+      await expect(
+        decryptDocument(
+          operationalDek,
+          "coleccion_inexistente",
+          "id-001",
+          { cipher_text: "xxx", iv: "yyy", v: 1 },
+          { id: "id-001" }
+        )
+      ).rejects.toThrow(/Colección no permitida o desconocida en tabla E2EE/);
+    });
+
+    // (b) Función única de armado
+    it("(b) buildFirestoreEncryptedDocument extrae exclusivamente los campos autorizados, asigna defaults y adjunta el payload cifrado", async () => {
+      const payloadEncrypted = {
+        cipher_text: "c_dummy_text",
+        iv: "iv_dummy_vector",
+        v: 1 as const,
+      };
+
+      const rawPatient = {
+        id: "pat-123",
+        created_at: "2026-10-12T10:00:00.000Z",
+        full_name: "Ignorado en claro",
+        medical_notes: "Texto clínico confidencial",
+      };
+
+      const docPatient = buildFirestoreEncryptedDocument("patients", rawPatient, payloadEncrypted);
+
+      expect(docPatient["id"]).toBe("pat-123");
+      expect(docPatient["is_active"]).toBe(true); // Default asignado
+      expect(docPatient["created_at"]).toBe("2026-10-12T10:00:00.000Z");
+      expect(docPatient["cipher_text"]).toBe("c_dummy_text");
+      expect(docPatient["iv"]).toBe("iv_dummy_vector");
+      expect((docPatient as any).full_name).toBeUndefined();
+      expect((docPatient as any).medical_notes).toBeUndefined();
+    });
+
+    // (c) Prueba de la tabla frente a los hasOnly
+    it("(c) verifica que cada colección en CLEAR_FIELDS_BY_COLLECTION coincida con las claves permitidas en hasOnly de firestore.rules.template", () => {
+      const templatePath = path.resolve(__dirname, "../../firestore.rules.template");
+      const templateContent = fs.readFileSync(templatePath, "utf-8");
+
+      const collectionsToVerify = [
+        "patients",
+        "patient_plans",
+        "appointments",
+        "evaluations",
+        "encounters",
+        "encounter_corrections",
+        "payments",
+      ];
+
+      for (const col of collectionsToVerify) {
+        // Buscar el bloque match /{col}/{id} y extraer su hasOnly([...])
+        const matchRegex = new RegExp(`match\\s+/${col}/\\{[^}]+\\}\\s*\\{[\\s\\S]*?hasOnly\\(\\[([^\\]]+)\\]\\)`, "m");
+        const match = templateContent.match(matchRegex);
+        expect(match, `No se encontró regla hasOnly para ${col}`).toBeTruthy();
+        if (!match || !match[1]) {
+          throw new Error(`No se encontró hasOnly para colección ${col}`);
+        }
+
+        const allowedKeysInRules = match[1]
+          .split(",")
+          .map((k) => k.trim().replace(/['"]/g, ""));
+
+        const tableFields = CLEAR_FIELDS_BY_COLLECTION[col]!;
+        expect(tableFields, `Tabla CLEAR_FIELDS_BY_COLLECTION no tiene ${col}`).toBeDefined();
+
+        // Todos los campos en claro deben estar autorizados en las reglas
+        for (const field of tableFields) {
+          expect(
+            allowedKeysInRules,
+            `El campo '${field}' de '${col}' en CLEAR_FIELDS_BY_COLLECTION no está en las reglas`
+          ).toContain(field);
+        }
+
+        // Además, las reglas deben autorizar los metadatos criptográficos cipher_text e iv
+        expect(allowedKeysInRules).toContain("cipher_text");
+        expect(allowedKeysInRules).toContain("iv");
+      }
+    });
+
+    // (d) Tope de iteraciones y validación de largos
+    it("(d) valida tope máximo de iteraciones (<= 5.000.000) y longitud máxima de contraseña (<= 256 caracteres)", async () => {
+      // Contraseña demasiado larga (> 256)
+      const passExcesivo = "A".repeat(257);
+      expect(() => validatePassword(passExcesivo)).toThrow(/no puede exceder 256 caracteres/);
+
+      // Contraseña en el tope (256 caracteres) válida
+      const passTope = "A".repeat(256);
+      expect(() => validatePassword(passTope)).not.toThrow();
+
+      // Iteraciones superiores al tope (> 5.000.000)
+      expect(() =>
+        validateCryptoMeta({
+          salt_pass: "s1",
+          iterations: 5000001,
+          salt_recovery: "s2",
+          wrapped_dek_pass: "w1",
+          wrapped_dek_recovery: "w2",
+          created_at: "",
+          updated_at: "",
+        })
+      ).toThrow(/superan el tope máximo de 5000000/);
+
+      // setupUserCrypto rechaza iteraciones > MAX_ITERATIONS
+      await expect(
+        setupUserCrypto("ClaveValidaSegura2026!", 5000001)
+      ).rejects.toThrow(/superan el tope máximo de 5000000/);
+
+      // Código de recuperación exige exactamente 32 caracteres Crockford
+      expect(() => normalizeRecoveryCode("1234-5678-ABCD")).toThrow(/debe tener 32 caracteres/);
+    });
+
+    // (e) NFKC con prueba NFC y NFD
+    it("(e) deriva exactamente la misma KEK y descifra correctamente con contraseñas en NFC y NFD mediante NFKC", async () => {
+      // Contraseña con tildes y diacríticos
+      const rawPasswordBase = "CamilaSuárezFisioterapiaBogotá2026!";
+      const passNFC = rawPasswordBase.normalize("NFC");
+      const passNFD = rawPasswordBase.normalize("NFD");
+
+      // Verificar que las representaciones binarias Unicode son efectivamente distintas
+      expect(passNFC).not.toBe(passNFD);
+
+      // 1. Crear bóveda usando la variante NFC
+      const setup = await setupUserCrypto(passNFC, 600000);
+
+      // 2. Cifrar un documento de prueba con la DEK operativa
+      const testDoc = { id: "pat-unicode-01", diagnosis: "Tendinopatía aquílea bilateral" };
+      const encrypted = await encryptDocument(setup.operationalDek, "patients", "pat-unicode-01", testDoc);
+
+      // 3. Desbloquear la bóveda usando la contraseña en variante NFD
+      const unlockedDekWithNFD = await unlockWithPassword(setup.meta, passNFD);
+
+      // 4. Descifrar con la DEK obtenida desde la contraseña en NFD
+      const decrypted = await decryptDocument<typeof testDoc>(
+        unlockedDekWithNFD,
+        "patients",
+        "pat-unicode-01",
+        encrypted,
+        { id: "pat-unicode-01" }
+      );
+
+      expect(decrypted.id).toBe("pat-unicode-01");
+      expect(decrypted.diagnosis).toBe("Tendinopatía aquílea bilateral");
+    });
+
+    // (f) Fechas ISO estrictas
+    it("(f) normaliza fechas ISO válidas a estándar UTC y NO altera strings arbitrarios no conformes", () => {
+      // Fechas ISO estrictas
+      expect(normalizeValueForComparison("2026-10-12T15:30:00.000Z")).toBe("2026-10-12T15:30:00.000Z");
+      expect(normalizeValueForComparison("2026-10-12T10:30:00-05:00")).toBe("2026-10-12T15:30:00.000Z");
+
+      // Strings arbitrarios que empiezan con números no deben ser tratados como fechas
+      expect(normalizeValueForComparison("2026 items contados")).toBe("2026 items contados");
+      expect(normalizeValueForComparison("2026-no-es-fecha")).toBe("2026-no-es-fecha");
+      expect(normalizeValueForComparison(null)).toBeNull();
+      expect(normalizeValueForComparison(undefined)).toBeNull();
     });
   });
 });

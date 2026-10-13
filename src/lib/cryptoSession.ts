@@ -20,6 +20,7 @@ let _cryptoMeta: UserCryptoMeta | null = null;
 let _activeUid: string | null = null;
 let _isLocked = true;
 let _isFirstTimeSetup = false;
+let _initError: string | null = null;
 let _pendingRecoveryCode: string | null = null;
 
 export interface CryptoSessionState {
@@ -28,6 +29,7 @@ export interface CryptoSessionState {
   hasDek: boolean;
   activeUid: string | null;
   meta: UserCryptoMeta | null;
+  error: string | null;
 }
 
 function notifyStateChanged() {
@@ -43,6 +45,7 @@ export function getCryptoSessionState(): CryptoSessionState {
     hasDek: _operationalDek !== null,
     activeUid: _activeUid,
     meta: _cryptoMeta,
+    error: _initError,
   };
 }
 
@@ -55,12 +58,16 @@ export function getOperationalDek(): CryptoKey {
 
 /**
  * Inicializa la sesión criptográfica para el UID autenticado en Firebase.
- * Consulta la colección user_crypto_keys para determinar si es el primer ingreso del usuario.
+ * Regla de seguridad estricta: ÚNICAMENTE se ofrece el primer ingreso si la lectura de
+ * `user_crypto_keys/{uid}` tuvo ÉXITO y el documento NO existe.
+ * Ante cualquier otro error (red, permisos, cuotas), se almacena el error y se PROHÍBE
+ * crear o sobrescribir claves.
  */
 export async function initCryptoSession(uid: string): Promise<CryptoSessionState> {
   _activeUid = uid;
   _operationalDek = null;
   _isLocked = true;
+  _initError = null;
 
   try {
     const docRef = doc(getFirestoreInstance(), "user_crypto_keys", uid);
@@ -69,14 +76,19 @@ export async function initCryptoSession(uid: string): Promise<CryptoSessionState
     if (snap.exists()) {
       _cryptoMeta = snap.data() as UserCryptoMeta;
       _isFirstTimeSetup = false;
+      _initError = null;
     } else {
+      // Éxito confirmado de lectura y el documento NO existe: único caso para primer ingreso
       _cryptoMeta = null;
       _isFirstTimeSetup = true;
+      _initError = null;
     }
   } catch (err) {
-    console.warn("No se pudieron cargar metadatos de usuario desde Firestore:", err);
-    // Si no se puede leer Firestore (ej. sin conexión), verificar si hay metadatos cacheados
-    _isFirstTimeSetup = !_cryptoMeta;
+    const msg = (err as Error)?.message || String(err);
+    console.error("Error al consultar user_crypto_keys desde Firestore:", err);
+    _cryptoMeta = null;
+    _isFirstTimeSetup = false; // Estrictamente falso
+    _initError = `Error al verificar claves criptográficas del usuario: ${msg}. Por seguridad no se permite crear ni sobrescribir claves.`;
   }
 
   notifyStateChanged();
@@ -93,6 +105,13 @@ export async function prepareFirstTimeSetup(password: string): Promise<{
   meta: UserCryptoMeta;
   operationalDek: CryptoKey;
 }> {
+  if (_initError) {
+    throw new Error(`Operación no permitida: ${_initError}`);
+  }
+  if (!_isFirstTimeSetup) {
+    throw new Error("El primer ingreso no está permitido para este usuario.");
+  }
+
   const result = await setupUserCryptoCore(password, 600000);
   _pendingRecoveryCode = result.recoveryCode;
   return result;
@@ -102,6 +121,7 @@ export async function prepareFirstTimeSetup(password: string): Promise<{
  * Paso 2 del primer ingreso: una vez el usuario confirma por escrito que guardó
  * su código de recuperación, se persiste `user_crypto_keys/{uid}` en Firestore
  * y se activa la DEK operativa en memoria.
+ * Prohíbe terminantemente crear o sobrescribir claves si hubo error de inicialización o si el usuario no califica.
  */
 export async function activateFirstTimeSetup(
   meta: UserCryptoMeta,
@@ -109,6 +129,15 @@ export async function activateFirstTimeSetup(
 ): Promise<void> {
   if (!_activeUid) {
     throw new Error("No hay un usuario autenticado para asociar las claves.");
+  }
+  if (_initError) {
+    throw new Error(`No se permite registrar claves debido a un error previo: ${_initError}`);
+  }
+  if (!_isFirstTimeSetup) {
+    throw new Error("No se permite registrar claves: la verificación no confirmó un primer ingreso limpio.");
+  }
+  if (_cryptoMeta) {
+    throw new Error("El usuario ya tiene claves criptográficas registradas. No se permite sobrescribirlas.");
   }
 
   const docRef = doc(getFirestoreInstance(), "user_crypto_keys", _activeUid);
@@ -122,6 +151,7 @@ export async function activateFirstTimeSetup(
   _isLocked = false;
   _isFirstTimeSetup = false;
   _pendingRecoveryCode = null;
+  _initError = null;
 
   notifyStateChanged();
 }
@@ -197,6 +227,7 @@ export function clearCryptoSession(): void {
   _activeUid = null;
   _cryptoMeta = null;
   _isFirstTimeSetup = false;
+  _initError = null;
 
   notifyStateChanged();
 }

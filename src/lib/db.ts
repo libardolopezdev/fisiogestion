@@ -10,7 +10,11 @@ import {
   serverTimestamp,
 } from "firebase/firestore";
 import { getFirestoreInstance } from "./firebase";
-import { encryptDocument, decryptDocument } from "./e2eeCrypto";
+import {
+  encryptDocument,
+  decryptDocument,
+  buildFirestoreEncryptedDocument,
+} from "./e2eeCrypto";
 import { getOperationalDek } from "./cryptoSession";
 import { uid } from "./format";
 
@@ -54,12 +58,25 @@ export type EncryptedFirestoreDoc = {
   updated_at?: any;
 } & Record<string, unknown>;
 
+export interface RescueDraft {
+  id: string;
+  collection: string;
+  original_id: string;
+  cipher_text: string;
+  iv: string;
+  created_at: string;
+  error_message?: string;
+}
+
 let _db: Dexie | null = null;
 
 export function db(): Dexie {
   if (!_db) {
     const d = new Dexie("fisiogestion_encrypted_cache");
     d.version(1).stores(SCHEMA as unknown as { [k: string]: string });
+    d.version(2).stores({
+      rescue_drafts: "id, collection, original_id, created_at",
+    });
     _db = d;
   }
   return _db;
@@ -228,41 +245,123 @@ export async function saveRow<T extends { id?: string }>(
   // 3. Cifrado Documental E2EE (AES-GCM 256 con AAD = `${t}/${id}`)
   const encryptedPayload = await encryptDocument(dek, t, id, rec);
 
-  // 4. Preparación de documento para Firestore
-  const clearRecord = extractClearRecord(t, rec);
-  let firestoreDoc: Record<string, unknown>;
-
+  // 4. Preparación de documento para Firestore mediante función única de armado
+  const firestoreDoc = buildFirestoreEncryptedDocument(t, rec, encryptedPayload);
   if (t === "encounter_corrections") {
-    firestoreDoc = {
-      id,
-      encounter_id: (rec as any).encounter_id,
-      author: (rec as any).author,
-      created_at: serverTimestamp(),
-      cipher_text: encryptedPayload.cipher_text,
-      iv: encryptedPayload.iv,
-    };
+    firestoreDoc["created_at"] = serverTimestamp();
   } else {
-    firestoreDoc = {
-      ...clearRecord,
-      cipher_text: encryptedPayload.cipher_text,
-      iv: encryptedPayload.iv,
-      updated_at: serverTimestamp(),
-    };
+    firestoreDoc["updated_at"] = serverTimestamp();
   }
 
-  // 5. Escritura en Firestore
-  await setDoc(doc(getFirestoreInstance(), t, id), firestoreDoc, { merge: true });
+  // 5. Escritura en Firestore con resguardo de rescate inmediato ante cualquier rechazo
+  try {
+    await setDoc(doc(getFirestoreInstance(), t, id), firestoreDoc, { merge: true });
+  } catch (err: any) {
+    // Si la escritura en Firestore es rechazada (reglas de seguridad, desconexión, conflicto o cuotas):
+    // NUNCA se pierde el texto clínico: se salvaguarda el registro completo cifrado con la DEK en IndexedDB
+    try {
+      await saveRescueDraft(t, id, rec, err?.message || String(err));
+    } catch (rescueErr) {
+      console.error("Fallo crítico al salvaguardar borrador de rescate cifrado:", rescueErr);
+    }
+    throw err;
+  }
 
   // 6. Actualización en la caché local cifrada (IndexedDB / Dexie)
   await db().table(t).put({
-    ...clearRecord,
-    cipher_text: encryptedPayload.cipher_text,
-    iv: encryptedPayload.iv,
+    ...firestoreDoc,
     created_at: createdAt,
     ...(t !== "encounter_corrections" ? { updated_at: nowIso } : {}),
   });
 
   return rec as T & { id: string };
+}
+
+/**
+ * Guarda un borrador de rescate cifrado con la DEK en caso de que una escritura
+ * en Firestore sea rechazada (por fallo de red, reglas de seguridad, conflicto o sincronización offline).
+ * Garantiza que NUNCA se pierda el texto clínico redactado por el profesional.
+ */
+export async function saveRescueDraft(
+  collection: string,
+  originalId: string,
+  clinicalData: Record<string, unknown>,
+  errorMessage: string
+): Promise<string> {
+  const rescueId = uid();
+  const nowIso = new Date().toISOString();
+  const dek = getOperationalDek();
+
+  const payloadToEncrypt = {
+    ...clinicalData,
+    _rescue_metadata: {
+      collection,
+      original_id: originalId,
+      error: errorMessage,
+      rescued_at: nowIso,
+    },
+  };
+
+  const encrypted = await encryptDocument(dek, "rescue_drafts", rescueId, payloadToEncrypt);
+
+  await db().table("rescue_drafts").put({
+    id: rescueId,
+    collection,
+    original_id: originalId,
+    cipher_text: encrypted.cipher_text,
+    iv: encrypted.iv,
+    created_at: nowIso,
+    error_message: errorMessage,
+  });
+
+  return rescueId;
+}
+
+/**
+ * Recupera y descifra todos los borradores de rescate guardados localmente.
+ */
+export async function listRescueDrafts(): Promise<Array<{
+  id: string;
+  collection: string;
+  original_id: string;
+  data: Record<string, unknown>;
+  created_at: string;
+  error_message?: string;
+}>> {
+  const table = db().table("rescue_drafts");
+  const rawList = await table.toArray();
+  const dek = getOperationalDek();
+
+  const results = [];
+  for (const item of rawList) {
+    try {
+      const dec = await decryptDocument<Record<string, unknown>>(
+        dek,
+        "rescue_drafts",
+        item.id,
+        { cipher_text: item.cipher_text, iv: item.iv, v: 1 },
+        item
+      );
+      results.push({
+        id: item.id,
+        collection: item.collection,
+        original_id: item.original_id,
+        data: dec,
+        created_at: item.created_at,
+        error_message: item.error_message,
+      });
+    } catch (err) {
+      console.warn("No se pudo descifrar borrador de rescate:", item.id, err);
+    }
+  }
+  return results;
+}
+
+/**
+ * Descarta un borrador de rescate una vez resuelto o re-sincronizado.
+ */
+export async function discardRescueDraft(rescueId: string): Promise<void> {
+  await db().table("rescue_drafts").delete(rescueId);
 }
 
 export async function removeRow(t: TableName, id: string): Promise<void> {

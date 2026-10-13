@@ -18,12 +18,11 @@ let testEnv: RulesTestEnvironment;
 
 describe("Firestore Security Rules Tests", () => {
   beforeAll(async () => {
+    const testRulesPath = path.resolve(process.cwd(), "firestore.test.rules");
     const templatePath = path.resolve(process.cwd(), "firestore.rules.template");
-    const rulesPath = path.resolve(process.cwd(), "firestore.rules");
-    const rawRules = fs.existsSync(templatePath)
-      ? fs.readFileSync(templatePath, "utf8")
-      : fs.readFileSync(rulesPath, "utf8");
-    const rules = rawRules.replace(/__OWNER_UID__/g, OWNER_UID);
+    const rules = fs.existsSync(testRulesPath)
+      ? fs.readFileSync(testRulesPath, "utf8")
+      : fs.readFileSync(templatePath, "utf8").replace(/__OWNER_UID__/g, OWNER_UID);
 
     testEnv = await initializeTestEnvironment({
       projectId: PROJECT_ID,
