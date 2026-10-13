@@ -105,8 +105,8 @@ describe("E2E Firestore + E2EE con Datos Sintéticos", () => {
     // Verificar en Firestore que user_crypto_keys se guardó correctamente
     const userKeySnap = await getDoc(doc(ownerFirestore, "user_crypto_keys", OWNER_UID));
     expect(userKeySnap.exists()).toBe(true);
-    expect(userKeySnap.data()?.iterations).toBe(600000);
-    expect(userKeySnap.data()?.salt_pass).toBeDefined();
+    expect(userKeySnap.data()?.["iterations"]).toBe(600000);
+    expect(userKeySnap.data()?.["salt_pass"]).toBeDefined();
 
     // ---------------------------------------------------------------------------------
     // FASE 2: CREACIÓN DE REGISTROS SINTÉTICOS (Pacientes, Planes, Citas, Evaluaciones, Evoluciones)
@@ -131,11 +131,11 @@ describe("E2E Firestore + E2EE con Datos Sintéticos", () => {
     const patientSnap = await getDoc(doc(ownerFirestore, "patients", "pat-synth-001"));
     expect(patientSnap.exists()).toBe(true);
     const firestorePatientData = patientSnap.data()!;
-    expect(firestorePatientData.cipher_text).toBeDefined();
-    expect(firestorePatientData.iv).toBeDefined();
+    expect(firestorePatientData["cipher_text"]).toBeDefined();
+    expect(firestorePatientData["iv"]).toBeDefined();
     expect((firestorePatientData as any).full_name).toBeUndefined(); // Sin datos en claro
     expect((firestorePatientData as any).notes).toBeUndefined();
-    expect(firestorePatientData.is_active).toBe(true);
+    expect(firestorePatientData["is_active"]).toBe(true);
 
     // Leer y descifrar paciente desde la capa de datos
     const decryptedPatient = await getRow<typeof syntheticPatient>("patients", "pat-synth-001");
@@ -204,12 +204,15 @@ describe("E2E Firestore + E2EE con Datos Sintéticos", () => {
     const clinicalHash = await computeClinicalIntegrityHash({
       id: updatedEncounter!.id,
       patient_id: updatedEncounter!.patient_id,
-      appointment_id: updatedEncounter!.appointment_id,
       date: updatedEncounter!.date,
-      subjective: updatedEncounter!.subjective,
-      objective: updatedEncounter!.objective,
-      assessment: updatedEncounter!.assessment,
-      plan: updatedEncounter!.plan,
+      type: "Evolución",
+      clinical_data: {
+        appointment_id: updatedEncounter!.appointment_id,
+        subjective: updatedEncounter!.subjective,
+        objective: updatedEncounter!.objective,
+        assessment: updatedEncounter!.assessment,
+        plan: updatedEncounter!.plan,
+      },
       signed_at: signedTimestamp,
       signed_by: "Ft. Camila Suárez",
     });

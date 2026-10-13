@@ -13,13 +13,15 @@ import {
   type Firestore,
 } from "firebase/firestore";
 
+const env = import.meta.env as Record<string, string | undefined>;
+
 const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || "AIzaSyDevPlaceholderKeyForDev2592d",
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || "fisiogestion-dev-2592d.firebaseapp.com",
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || "fisiogestion-dev-2592d",
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || "fisiogestion-dev-2592d.firebasestorage.app",
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || "1029384756",
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || "1:1029384756:web:a1b2c3d4e5f6g7h8i9j0",
+  apiKey: env["VITE_FIREBASE_API_KEY"] || "AIzaSyDevPlaceholderKeyForDev2592d",
+  authDomain: env["VITE_FIREBASE_AUTH_DOMAIN"] || "fisiogestion-dev-2592d.firebaseapp.com",
+  projectId: env["VITE_FIREBASE_PROJECT_ID"] || "fisiogestion-dev-2592d",
+  storageBucket: env["VITE_FIREBASE_STORAGE_BUCKET"] || "fisiogestion-dev-2592d.firebasestorage.app",
+  messagingSenderId: env["VITE_FIREBASE_MESSAGING_SENDER_ID"] || "1029384756",
+  appId: env["VITE_FIREBASE_APP_ID"] || "1:1029384756:web:a1b2c3d4e5f6g7h8i9j0",
 };
 
 export const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
@@ -27,7 +29,7 @@ export const auth = getAuth(app);
 export const firestore: Firestore = getFirestore(app);
 
 // Conectar con el emulador de Firestore si está configurado en el entorno
-if (import.meta.env.VITE_USE_FIREBASE_EMULATOR === "true") {
+if (env["VITE_USE_FIREBASE_EMULATOR"] === "true") {
   try {
     connectFirestoreEmulator(firestore, "127.0.0.1", 8088);
   } catch {

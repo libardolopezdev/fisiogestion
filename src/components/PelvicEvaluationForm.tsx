@@ -7,8 +7,8 @@ import { todayKey } from "@/lib/format";
 
 interface PelvicFormProps {
   patientId: string;
-  data: Record<string, any>;
-  setData: React.Dispatch<React.SetStateAction<Record<string, any>>>;
+  data: any;
+  setData: React.Dispatch<React.SetStateAction<any>>;
   date: string;
   setDate: (d: string) => void;
   onSave: (sign: boolean) => Promise<void>;
@@ -46,13 +46,13 @@ export function PelvicEvaluationForm({
 
   // Helper setter
   const setField = (field: string, value: any) => {
-    setData((prev) => ({ ...prev, [field]: value }));
+    setData((prev: any) => ({ ...prev, [field]: value }));
   };
 
   // Pre-fill from patient if not set
   useEffect(() => {
     if (patient) {
-      setData((prev) => {
+      setData((prev: any) => {
         const next = { ...prev };
         if (!next.edad && patient.dob) {
           const birth = new Date(patient.dob);
@@ -2002,7 +2002,10 @@ export function PelvicEvaluationForm({
             <button
               type="button"
               className="btn-outline btn-sm"
-              onClick={() => setActiveTab(TABS[currentTabIndex - 1].id)}
+              onClick={() => {
+                const prev = TABS[currentTabIndex - 1];
+                if (prev) setActiveTab(prev.id);
+              }}
             >
               <ArrowLeft className="size-3.5" /> Anterior
             </button>
@@ -2011,7 +2014,10 @@ export function PelvicEvaluationForm({
             <button
               type="button"
               className="btn-primary btn-sm"
-              onClick={() => setActiveTab(TABS[currentTabIndex + 1].id)}
+              onClick={() => {
+                const next = TABS[currentTabIndex + 1];
+                if (next) setActiveTab(next.id);
+              }}
             >
               Siguiente <ArrowRight className="size-3.5" />
             </button>

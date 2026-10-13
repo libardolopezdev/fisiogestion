@@ -60,8 +60,8 @@ function Corrections({ targetId, locked }: { targetId: string; locked: boolean }
   );
 }
 
-export function PelvicEvaluationView({ ev, onEdit }: { ev: Evaluation; onEdit?: () => void }) {
-  const d = (ev.clinical_data as Record<string, any>) || {};
+export function PelvicEvaluationView({ ev, onEdit }: { ev: Evaluation; onEdit?: (() => void) | undefined }) {
+  const d = (ev.clinical_data as any) || {};
   const [expanded, setExpanded] = useState(true);
   const [integrity, setIntegrity] = useState<{ verified: boolean; isLegacy: boolean } | null>(null);
 

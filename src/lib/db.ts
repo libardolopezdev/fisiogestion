@@ -86,11 +86,11 @@ function extractClearRecord(t: TableName, obj: Record<string, unknown>): Record<
   }
 
   // Valores predeterminados requeridos por las reglas
-  if (t === "patients" && typeof out.is_active !== "boolean") {
-    out.is_active = true;
+  if (t === "patients" && typeof out["is_active"] !== "boolean") {
+    out["is_active"] = true;
   }
-  if ((t === "evaluations" || t === "encounters") && typeof out.is_locked !== "boolean") {
-    out.is_locked = false;
+  if ((t === "evaluations" || t === "encounters") && typeof out["is_locked"] !== "boolean") {
+    out["is_locked"] = false;
   }
 
   return out;
@@ -117,7 +117,7 @@ export async function getRow<T>(t: TableName, id: string): Promise<T | undefined
   if (!row || !row.cipher_text || !row.iv) return undefined;
 
   const dek = getOperationalDek();
-  return decryptDocument<T>(dek, t, row.id, { cipher_text: row.cipher_text, iv: row.iv, v: 1 }, row);
+  return (await decryptDocument<any>(dek, t, row.id, { cipher_text: row.cipher_text, iv: row.iv, v: 1 }, row)) as T;
 }
 
 export async function listRows<T>(t: TableName, field?: string, value?: string): Promise<T[]> {
@@ -159,7 +159,7 @@ export async function listRows<T>(t: TableName, field?: string, value?: string):
   for (const r of rows) {
     if (r.cipher_text && r.iv) {
       try {
-        const dec = await decryptDocument<T>(dek, t, r.id, { cipher_text: r.cipher_text, iv: r.iv, v: 1 }, r);
+        const dec = (await decryptDocument<any>(dek, t, r.id, { cipher_text: r.cipher_text, iv: r.iv, v: 1 }, r)) as T;
         decryptedList.push(dec);
       } catch (err) {
         console.warn(`Error al descifrar documento ${t}/${r.id}:`, err);
@@ -216,11 +216,11 @@ export async function saveRow<T extends { id?: string }>(
     created_at: createdAt,
   };
 
-  if (t === "patients" && typeof rec.is_active !== "boolean") {
-    rec.is_active = true;
+  if (t === "patients" && typeof rec["is_active"] !== "boolean") {
+    rec["is_active"] = true;
   }
-  if ((t === "evaluations" || t === "encounters") && typeof rec.is_locked !== "boolean") {
-    rec.is_locked = false;
+  if ((t === "evaluations" || t === "encounters") && typeof rec["is_locked"] !== "boolean") {
+    rec["is_locked"] = false;
   }
 
   const dek = getOperationalDek();

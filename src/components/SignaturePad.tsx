@@ -1,13 +1,15 @@
 import { useRef } from "react";
 import SignatureCanvas from "react-signature-canvas";
 
+const SignatureCanvasComponent = SignatureCanvas as unknown as React.ComponentType<any>;
+
 interface SignaturePadProps {
   onSave: (signatureData: string) => void;
   onCancel: () => void;
 }
 
 export function SignaturePad({ onSave, onCancel }: SignaturePadProps) {
-  const sigCanvas = useRef<SignatureCanvas>(null);
+  const sigCanvas = useRef<any>(null);
 
   const handleClear = () => {
     sigCanvas.current?.clear();
@@ -46,8 +48,8 @@ export function SignaturePad({ onSave, onCancel }: SignaturePadProps) {
   return (
     <div className="flex flex-col items-center gap-4 w-full">
       <div className="bg-white border-2 border-dashed border-border/80 rounded-xl overflow-hidden w-full max-w-[500px] touch-none">
-        <SignatureCanvas
-          ref={(ref) => { if (ref) sigCanvas.current = ref; }}
+        <SignatureCanvasComponent
+          ref={(ref: any) => { if (ref) sigCanvas.current = ref; }}
           canvasProps={{
             className: "w-full h-[200px] cursor-crosshair touch-none",
             style: { width: '100%', height: '200px' }

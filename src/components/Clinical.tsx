@@ -93,7 +93,7 @@ import { PelvicEvaluationForm } from "./PelvicEvaluationForm";
 import { PelvicEvaluationView } from "./PelvicEvaluationView";
 import { Cie10Combobox } from "./Cie10Combobox";
 
-export function EvaluationView({ ev, onEdit }: { ev: Evaluation; onEdit?: () => void }) {
+export function EvaluationView({ ev, onEdit }: { ev: Evaluation; onEdit?: (() => void) | undefined }) {
   if (ev.type === "Piso_Pelvico") {
     return <PelvicEvaluationView ev={ev} onEdit={onEdit} />;
   }
@@ -162,7 +162,7 @@ export function EvaluationForm({ open, onClose, patientId, initial }: { open: bo
   const [signing, setSigning] = useState(false);
   const [type, setType] = useState<Evaluation["type"]>(initial?.type ?? "Piso_Pelvico");
   const [date, setDate] = useState(initial?.date ?? todayKey());
-  const [data, setData] = useState<Record<string, any>>(initial?.clinical_data ?? { downton: {} });
+  const [data, setData] = useState<any>(initial?.clinical_data ?? { downton: {} });
   const fields = GENERAL;
 
   // Cargar borrador descifrado asíncronamente con WebCrypto CryptoKey
@@ -405,7 +405,7 @@ export function EvaluationForm({ open, onClose, patientId, initial }: { open: bo
   );
 }
 
-export function EncounterView({ en, onEdit }: { en: Encounter; onEdit?: () => void }) {
+export function EncounterView({ en, onEdit }: { en: Encounter; onEdit?: (() => void) | undefined }) {
   return (
     <div className="card">
       <div className="mb-2 flex flex-wrap items-center gap-2">

@@ -24,7 +24,9 @@ export function getUserInitials(name?: string): string {
   const display = getUserDisplayName(name);
   const clean = display.replace(/^(Ft\.|Dra\.|Dr\.)\s*/i, "").trim();
   const parts = clean.split(/\s+/).filter(Boolean);
-  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  const p0 = parts[0];
+  const p1 = parts[1];
+  if (p0 && p1) return (p0.charAt(0) + p1.charAt(0)).toUpperCase();
   return clean.slice(0, 2).toUpperCase() || "CS";
 }
 

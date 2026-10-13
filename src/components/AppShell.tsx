@@ -7,8 +7,7 @@ import { Toaster, toast } from "sonner";
 import { NewAppointmentDialog } from "./NewAppointmentDialog";
 import { LoginScreen } from "./LoginScreen";
 import { useAuth, getUserDisplayName, getUserInitials } from "@/lib/auth";
-import { backupNow, getLastBackup, restoreBackup } from "@/lib/drive";
-import { requestPersistentStorage } from "@/lib/phase0Backup";
+import { requestPersistentStorage, getLastFgencBackup } from "@/lib/phase0Backup";
 import { lockCryptoSession } from "@/lib/cryptoSession";
 import { fDateTime } from "@/lib/format";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -24,7 +23,7 @@ const SIDEBAR = [
   { to: "/pagos", label: "Pagos", icon: Wallet },
   { to: "/plantillas", label: "Plantillas WhatsApp", icon: MessageCircle },
   { to: "/configuracion", label: "Configuración", icon: Settings },
-  { to: "/respaldo", label: "Respaldo Drive", icon: CloudUpload },
+  { to: "/respaldo", label: "Respaldo .fgenc", icon: CloudUpload },
 ] as const;
 const BOTTOM = [
   { to: "/", label: "Hoy", icon: Sun },
@@ -35,33 +34,25 @@ const BOTTOM = [
 
 export function BackupIndicator({ compact }: { compact?: boolean }) {
   const [last, setLast] = useState("");
-  const [busy, setBusy] = useState(false);
   useEffect(() => {
-    const up = () => setLast(getLastBackup());
+    const up = () => setLast(getLastFgencBackup() || "");
     up();
-    window.addEventListener("fg-backup", up);
-    return () => window.removeEventListener("fg-backup", up);
+    window.addEventListener("fg-backup-fgenc", up);
+    return () => window.removeEventListener("fg-backup-fgenc", up);
   }, []);
-  const run = async (fn: () => Promise<unknown>, ok: string) => {
-    setBusy(true);
-    try { await fn(); toast.success(ok); } catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
-  };
+
   return (
     <div className="flex items-center gap-2 text-xs">
-      <span className="hidden md:inline-flex items-center gap-1.5 text-muted-foreground">
-        <Cloud className="size-4 text-primary" />
-        Respaldo en Drive: {last ? `Actualizado ${fDateTime(last)}` : "Sin respaldo"}
-      </span>
-      <button className="btn-outline btn-sm" disabled={busy} onClick={() => run(backupNow, "Respaldo guardado en Drive")}>
-        <CloudUpload className="size-4" /> {compact ? "" : "Respaldar Ahora"}
-      </button>
-      <button
-        className="btn-ghost btn-sm hidden sm:inline-flex"
-        disabled={busy}
-        onClick={() => confirm("¿Restaurar la copia de Drive? Reemplaza los datos de este dispositivo.") && run(restoreBackup, "Copia restaurada")}
+      <Link
+        to="/respaldo"
+        className="btn-outline btn-sm gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+        title={last ? `Último respaldo .fgenc: ${fDateTime(last)}` : "Sin respaldo .fgenc descargado recientemente"}
       >
-        <RotateCcw className="size-4" /> Restaurar Copia
-      </button>
+        <ShieldCheck className="size-3.5 text-primary" />
+        <span className={compact ? "hidden sm:inline" : ""}>
+          {last ? "Respaldo al día" : "Descargar .fgenc"}
+        </span>
+      </Link>
     </div>
   );
 }

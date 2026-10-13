@@ -3,7 +3,6 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { PageTitle } from "@/components/AppShell";
 import { getKey, setKey } from "@/lib/crypto";
-import { getClientId, setClientId } from "@/lib/drive";
 import { BUSINESS_PHONE } from "@/lib/whatsapp";
 import { getServices, saveServices, resetServices } from "@/lib/services";
 import { cop } from "@/lib/format";
@@ -137,10 +136,9 @@ function ServiceCatalogEditor() {
 }
 
 function Config() {
-  const [cid, setCid] = useState("");
   const [key, setK] = useState("");
   const [show, setShow] = useState(false);
-  useEffect(() => { setCid(getClientId()); setK(getKey()); }, []);
+  useEffect(() => { setK(getKey()); }, []);
   return (
     <>
       <PageTitle title="Configuración" />
@@ -152,11 +150,10 @@ function Config() {
           <p className="mt-2 text-xs text-muted-foreground">Zona horaria America/Bogota · Formato 12h · dd/mm/aaaa · Moneda COP · Semana inicia lunes.</p>
         </div>
         <div className="card">
-          <h3 className="mb-2 font-bold">Google (respaldo en Drive)</h3>
-          <label className="label">ID de cliente OAuth de Google</label>
-          <input className="input mb-2" placeholder="xxxx.apps.googleusercontent.com" value={cid} onChange={(e) => setCid(e.target.value)} />
-          <button className="btn-primary btn-sm" onClick={() => { setClientId(cid); toast.success("ID guardado"); }}>Guardar</button>
-          <p className="mt-2 text-xs text-muted-foreground">Créelo gratis en Google Cloud Console → Credenciales → ID de cliente OAuth (Aplicación web) y agregue la dirección de esta app como origen autorizado.</p>
+          <h3 className="mb-2 font-bold">Autenticación y Nube</h3>
+          <p className="text-sm">Inicio de sesión protegido mediante <b>Google Firebase Auth</b>.</p>
+          <p className="text-sm mt-1">Base de datos documental en <b>Firestore</b> con cifrado Zero-Knowledge cliente.</p>
+          <p className="mt-2 text-xs text-muted-foreground">La configuración del proyecto reside en <code>.env.local</code> sin credenciales expuestas.</p>
         </div>
         <div className="card md:col-span-2">
           <h3 className="mb-2 font-bold">Clave de cifrado AES</h3>

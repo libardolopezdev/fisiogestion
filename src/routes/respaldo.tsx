@@ -1,10 +1,8 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { ShieldCheck, Download, FileCheck, AlertTriangle } from "lucide-react";
-import { BackupIndicator, PageTitle } from "@/components/AppShell";
-import { getAccountEmail, getClientId, getLastBackup, signIn, signOut } from "@/lib/drive";
-import { fDateTime } from "@/lib/format";
+import { ShieldCheck, Download, FileCheck } from "lucide-react";
+import { PageTitle } from "@/components/AppShell";
 import {
   createPhase0Backup,
   testRestoreBackupInMemory,
@@ -17,20 +15,16 @@ export const Route = createFileRoute("/respaldo")({
   head: () => ({
     meta: [
       { title: "Respaldo y Seguridad — FisioGestión" },
-      { name: "description", content: "Copias cifradas de la base de datos en Google Drive y respaldo local de seguridad .fgenc." },
+      { name: "description", content: "Respaldo local de seguridad .fgenc con cifrado PBKDF2 y AES-GCM." },
       { property: "og:title", content: "Respaldo y Seguridad — FisioGestión" },
-      { property: "og:description", content: "Copias cifradas de la base de datos en Google Drive y respaldo local de seguridad .fgenc." },
+      { property: "og:description", content: "Respaldo local de seguridad .fgenc con cifrado PBKDF2 y AES-GCM." },
     ],
   }),
   component: Respaldo,
 });
 
 function Respaldo() {
-  const [email, setEmail] = useState("");
-  const [cid, setCid] = useState("");
-  const [last, setLast] = useState("");
-
-  // Estado para Respaldo Fase 0
+  // Estado para Respaldo Fase 0 (.fgenc)
   const [exportPass, setExportPass] = useState("");
   const [exportPassConfirm, setExportPassConfirm] = useState("");
   const [isExporting, setIsExporting] = useState(false);
@@ -54,12 +48,6 @@ function Respaldo() {
 
   useEffect(() => {
     (window as any).verifyLocalSignedRecordsIntegrity = verifyLocalSignedRecordsIntegrity;
-    setEmail(getAccountEmail());
-    setCid(getClientId());
-    setLast(getLastBackup());
-    const up = () => setLast(getLastBackup());
-    window.addEventListener("fg-backup", up);
-    return () => window.removeEventListener("fg-backup", up);
   }, []);
 
   const handleVerifyIntegrity = async () => {
@@ -303,50 +291,6 @@ function Respaldo() {
                 )}
               </div>
             )}
-          </div>
-        </div>
-      </div>
-
-      {/* SECCIÓN 2: GOOGLE DRIVE (Módulo preexistente en transición) */}
-      <div className="grid gap-4 md:grid-cols-2">
-        <div className="card">
-          <h3 className="mb-2 font-bold">Cuenta de Google Drive</h3>
-          {!cid && (
-            <p className="mb-2 text-sm text-destructive">
-              Falta el ID de cliente de Google. <Link to="/configuracion" className="underline">Configúrelo aquí</Link>.
-            </p>
-          )}
-          {email ? (
-            <div className="flex items-center gap-2">
-              <span className="text-sm">Conectada: <b>{email}</b></span>
-              <button className="btn-ghost btn-sm" onClick={() => { signOut(); setEmail(""); }}>Cerrar sesión</button>
-            </div>
-          ) : (
-            <button
-              className="btn-outline"
-              disabled={!cid}
-              onClick={async () => {
-                try {
-                  setEmail(await signIn());
-                  toast.success("Sesión iniciada");
-                } catch (e) {
-                  toast.error((e as Error).message);
-                }
-              }}
-            >
-              <img src="https://www.google.com/favicon.ico" alt="" width={16} height={16} /> Iniciar sesión con Google
-            </button>
-          )}
-        </div>
-        <div className="card">
-          <h3 className="mb-2 font-bold">Estado de Respaldo en Drive</h3>
-          <p className="mb-3 text-sm">
-            Respaldo en Drive: {last ? `Actualizado ${fDateTime(last)}` : "Aún no hay respaldos"}
-          </p>
-          <BackupIndicator />
-          <div className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
-            <AlertTriangle className="size-3.5 text-amber-500 shrink-0" />
-            <span>Este módulo se mantendrá hasta que se complete la migración y verificación a Firestore.</span>
           </div>
         </div>
       </div>

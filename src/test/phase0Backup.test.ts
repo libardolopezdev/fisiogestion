@@ -32,7 +32,7 @@ describe("Phase 0 Encrypted Backup (.fgenc) and In-Memory Dry Run", () => {
 
     await insertLegacyRow("appointments", {
       id: "b2c3d4e5-f6a1-4b2c-9d3e-4f5a6b7c8d9e",
-      patient_id: p1.id,
+      patient_id: p1["id"] as string,
       start_time: "2026-10-15T09:00:00-05:00",
       status: "Confirmada",
     } as any);
