@@ -38,12 +38,24 @@ export function getUserInitials(name?: string): string {
   return clean.slice(0, 2).toUpperCase() || "CS";
 }
 
+export function isGuestAccessAllowed(): boolean {
+  return Boolean(
+    import.meta.env.DEV === true &&
+    import.meta.env["VITE_USE_FIREBASE_EMULATOR"] === "true" &&
+    !isFirebaseConfigError
+  );
+}
+
 export function getAuthUser(): AuthUser | null {
   if (typeof window === "undefined") return null;
   const str = localStorage.getItem(AUTH_STORAGE_KEY);
   if (!str) return null;
   try {
     const u = JSON.parse(str) as AuthUser;
+    if (u?.isLocalGuest && !isGuestAccessAllowed()) {
+      localStorage.removeItem(AUTH_STORAGE_KEY);
+      return null;
+    }
     if (u && typeof u.name === "string" && /Dra\.\s*Camila/i.test(u.name)) {
       u.name = u.name.replace(/Dra\.\s*Camila/gi, "Ft. Camila");
       try {
@@ -67,8 +79,10 @@ export function setAuthUserLocal(user: AuthUser | null): void {
 }
 
 export function signInAsGuest(): AuthUser {
-  if (isFirebaseConfigError) {
-    throw new Error(firebaseConfigErrorMessage || "Acceso de prueba deshabilitado en modo real.");
+  if (!isGuestAccessAllowed()) {
+    throw new Error(
+      "El acceso local de prueba (guest) está deshabilitado en producción o sin emulador activo."
+    );
   }
   const user: AuthUser = {
     uid: "dev-fisiogestion-owner-uid",
@@ -168,7 +182,7 @@ export function useAuth() {
   };
 
   const loginAsGuest = () => {
-    if (isFirebaseConfigError) {
+    if (!isGuestAccessAllowed()) {
       return null;
     }
     const u = signInAsGuest();
@@ -187,6 +201,7 @@ export function useAuth() {
     cryptoState,
     loading,
     firebaseConfigError: firebaseConfigErrorMessage,
+    isGuestAllowed: isGuestAccessAllowed(),
     loginWithGoogle,
     loginAsGuest,
     logout,

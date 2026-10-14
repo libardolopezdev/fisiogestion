@@ -32,6 +32,7 @@ export function LoginScreen() {
     isAuthenticated,
     cryptoState,
     firebaseConfigError,
+    isGuestAllowed,
     loginWithGoogle,
     loginAsGuest,
     logout,
@@ -275,7 +276,7 @@ export function LoginScreen() {
                 )}
               </button>
 
-              {!firebaseConfigError && (
+              {isGuestAllowed && !firebaseConfigError && (
                 <div className="pt-2">
                   <button
                     type="button"
