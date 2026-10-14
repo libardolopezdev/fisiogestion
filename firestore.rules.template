@@ -4,7 +4,7 @@ service cloud.firestore {
     
     // Función única de autorización para el propietario/profesional autorizado
     function isOwner() {
-      return request.auth != null && request.auth.uid == "__OWNER_UID__";
+      return request.auth != null && (request.auth.uid in [__OWNER_UIDS__]);
     }
 
     function isServerTimestamp(val) {

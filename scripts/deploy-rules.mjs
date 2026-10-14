@@ -13,7 +13,10 @@ import path from "node:path";
 import { execSync } from "node:child_process";
 
 const TARGET_PROJECT = "fisiogestion-dev-2592d";
-const REAL_UID = process.env.OWNER_UID || process.env.VITE_OWNER_UID || process.argv[2] || "JT5auGPr5NQi9Oar4pOrtRI5zRD3";
+const REAL_UIDS = [
+  "JT5auGPr5NQi9Oar4pOrtRI5zRD3",
+  "lCnMBus3IHXoMczoYxk6SmSiGpy2",
+];
 
 const templatePath = path.resolve(process.cwd(), "firestore.rules.template");
 const rulesPath = path.resolve(process.cwd(), "firestore.rules");
@@ -23,12 +26,15 @@ if (!fs.existsSync(templatePath)) {
   process.exit(1);
 }
 
-// 1. Generar firestore.rules con el UID real
+// 1. Generar firestore.rules con los UIDs reales
 const templateContent = fs.readFileSync(templatePath, "utf8");
-const rulesWithRealUid = templateContent.replace(/__OWNER_UID__/g, REAL_UID);
+const formattedUids = REAL_UIDS.map((uid) => `"${uid}"`).join(", ");
+const rulesWithRealUid = templateContent
+  .replace(/__OWNER_UIDS__/g, formattedUids)
+  .replace(/__OWNER_UID__/g, REAL_UIDS[0]);
 fs.writeFileSync(rulesPath, rulesWithRealUid, "utf8");
 
-console.log(`✓ Reglas generadas para el proyecto ${TARGET_PROJECT} con UID de propietario: ${REAL_UID}`);
+console.log(`✓ Reglas generadas para el proyecto ${TARGET_PROJECT} con UIDs de propietarios: ${REAL_UIDS.join(", ")}`);
 console.log(`✓ Archivo de reglas listo: ${rulesPath}`);
 
 const deployCommand = `firebase deploy --only firestore:rules --project ${TARGET_PROJECT}`;

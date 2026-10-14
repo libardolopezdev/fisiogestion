@@ -10,8 +10,11 @@
 import fs from "node:fs";
 import path from "node:path";
 
-const REAL_UID = process.env.OWNER_UID || process.env.VITE_OWNER_UID || "JT5auGPr5NQi9Oar4pOrtRI5zRD3";
-const DEV_UID = "dev-fisiogestion-owner-uid";
+const REAL_UIDS = [
+  "JT5auGPr5NQi9Oar4pOrtRI5zRD3",
+  "lCnMBus3IHXoMczoYxk6SmSiGpy2",
+];
+const DEV_UIDS = ["dev-fisiogestion-owner-uid"];
 
 const mode = (process.argv[2] || "test").toLowerCase();
 const templatePath = path.resolve(process.cwd(), "firestore.rules.template");
@@ -23,17 +26,24 @@ if (!fs.existsSync(templatePath)) {
 
 const templateContent = fs.readFileSync(templatePath, "utf8");
 
+function renderRules(content, uids) {
+  const formattedUids = uids.map((uid) => `"${uid}"`).join(", ");
+  return content
+    .replace(/__OWNER_UIDS__/g, formattedUids)
+    .replace(/__OWNER_UID__/g, uids[0]);
+}
+
 if (mode === "real" || mode === "prod") {
   const outputPath = path.resolve(process.cwd(), "firestore.rules");
-  const generatedContent = templateContent.replace(/__OWNER_UID__/g, REAL_UID);
+  const generatedContent = renderRules(templateContent, REAL_UIDS);
   fs.writeFileSync(outputPath, generatedContent, "utf8");
-  console.log(`[firestore.rules] Generado para despliegue en la nube con UID real: ${REAL_UID}`);
+  console.log(`[firestore.rules] Generado para despliegue en la nube con UIDs reales: ${REAL_UIDS.join(", ")}`);
 } else {
   // Modo test/dev: genera archivo separado firestore.test.rules
   const testOutputPath = path.resolve(process.cwd(), "firestore.test.rules");
-  const testGeneratedContent = templateContent.replace(/__OWNER_UID__/g, DEV_UID);
+  const testGeneratedContent = renderRules(templateContent, DEV_UIDS);
   fs.writeFileSync(testOutputPath, testGeneratedContent, "utf8");
-  console.log(`[firestore.test.rules] Generado para emulador y pruebas con UID de prueba: ${DEV_UID}`);
+  console.log(`[firestore.test.rules] Generado para emulador y pruebas con UID de prueba: ${DEV_UIDS.join(", ")}`);
 
   // Si no existe firestore.rules para el arranque inicial del emulador, crearlo también como fallback
   const rulesPath = path.resolve(process.cwd(), "firestore.rules");

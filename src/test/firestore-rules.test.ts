@@ -22,7 +22,7 @@ describe("Firestore Security Rules Tests", () => {
     const templatePath = path.resolve(process.cwd(), "firestore.rules.template");
     const rules = fs.existsSync(testRulesPath)
       ? fs.readFileSync(testRulesPath, "utf8")
-      : fs.readFileSync(templatePath, "utf8").replace(/__OWNER_UID__/g, OWNER_UID);
+      : fs.readFileSync(templatePath, "utf8").replace(/__OWNER_UIDS__/g, `"${OWNER_UID}"`).replace(/__OWNER_UID__/g, OWNER_UID);
 
     testEnv = await initializeTestEnvironment({
       projectId: PROJECT_ID,
