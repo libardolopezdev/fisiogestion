@@ -1,6 +1,14 @@
 import { useEffect, useState } from "react";
 import { purgeAllDrafts, destroyDraftSessionKey } from "./draftSecurity";
-import { auth, loginWithGoogleFirebase, logoutFirebase, onAuthStateChanged, User } from "./firebase";
+import {
+  auth,
+  loginWithGoogleFirebase,
+  logoutFirebase,
+  onAuthStateChanged,
+  isFirebaseConfigError,
+  firebaseConfigErrorMessage,
+  User,
+} from "./firebase";
 import { initCryptoSession, clearCryptoSession, getCryptoSessionState, CryptoSessionState } from "./cryptoSession";
 
 export interface AuthUser {
@@ -59,6 +67,9 @@ export function setAuthUserLocal(user: AuthUser | null): void {
 }
 
 export function signInAsGuest(): AuthUser {
+  if (isFirebaseConfigError) {
+    throw new Error(firebaseConfigErrorMessage || "Acceso de prueba deshabilitado en modo real.");
+  }
   const user: AuthUser = {
     uid: "dev-fisiogestion-owner-uid",
     email: "camila.suarez@fisiogestion.local",
@@ -132,6 +143,9 @@ export function useAuth() {
   }, []);
 
   const loginWithGoogle = async () => {
+    if (isFirebaseConfigError) {
+      throw new Error(firebaseConfigErrorMessage!);
+    }
     setLoading(true);
     try {
       const fbUser = await loginWithGoogleFirebase();
@@ -154,6 +168,9 @@ export function useAuth() {
   };
 
   const loginAsGuest = () => {
+    if (isFirebaseConfigError) {
+      return null;
+    }
     const u = signInAsGuest();
     setUser(u);
     return u;
@@ -169,6 +186,7 @@ export function useAuth() {
     isAuthenticated: !!user,
     cryptoState,
     loading,
+    firebaseConfigError: firebaseConfigErrorMessage,
     loginWithGoogle,
     loginAsGuest,
     logout,

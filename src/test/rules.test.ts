@@ -35,4 +35,57 @@ describe("reglas FisioGestión", () => {
     expect(decryptWith(c, "k")).toEqual({ a: 1 });
     expect(() => decryptWith(c, "otra")).toThrow();
   });
+
+  it("con VITE_FIREBASE_TARGET=real y variables reales vacías, reporta error y no usa dev", async () => {
+    const { evaluateFirebaseConfig } = await import("@/lib/firebase");
+    const emptyRealConfig = {
+      apiKey: "",
+      authDomain: "",
+      projectId: "",
+      storageBucket: "",
+      messagingSenderId: "",
+      appId: "",
+    };
+
+    const res = evaluateFirebaseConfig("real", emptyRealConfig);
+    expect(res.isReal).toBe(true);
+    expect(res.isConfigured).toBe(false);
+    expect(res.isConfigError).toBe(true);
+    expect(res.activeTarget).toBe("real"); // NUNCA dev
+    expect(res.configErrorMessage).toContain("Configuración de Firebase incompleta");
+  });
+
+  it("con VITE_FIREBASE_TARGET=real y variables reales provistas, activa real sin error", async () => {
+    const { evaluateFirebaseConfig } = await import("@/lib/firebase");
+    const validRealConfig = {
+      apiKey: "AIzaValidRealKey",
+      authDomain: "real-prod.firebaseapp.com",
+      projectId: "real-prod-project",
+      storageBucket: "real-prod.appspot.com",
+      messagingSenderId: "123456789",
+      appId: "1:123456789:web:abcdef",
+    };
+
+    const res = evaluateFirebaseConfig("real", validRealConfig);
+    expect(res.isReal).toBe(true);
+    expect(res.isConfigured).toBe(true);
+    expect(res.isConfigError).toBe(false);
+    expect(res.activeTarget).toBe("real");
+    expect(res.configErrorMessage).toBeNull();
+  });
+
+  it("con VITE_FIREBASE_TARGET=dev, activa dev sin error", async () => {
+    const { evaluateFirebaseConfig } = await import("@/lib/firebase");
+    const res = evaluateFirebaseConfig("dev", {
+      apiKey: "",
+      authDomain: "",
+      projectId: "",
+      storageBucket: "",
+      messagingSenderId: "",
+      appId: "",
+    });
+    expect(res.isReal).toBe(false);
+    expect(res.isConfigError).toBe(false);
+    expect(res.activeTarget).toBe("dev");
+  });
 });

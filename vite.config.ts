@@ -1,4 +1,4 @@
-﻿import { defineConfig } from "vite";
+import { defineConfig } from "vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import { nitro } from "nitro/vite";
 import viteReact from "@vitejs/plugin-react";
@@ -27,7 +27,13 @@ export default defineConfig(({ command }) => ({
     ],
   },
   // Puerto fijo: IndexedDB guarda los datos por origen (localhost:8080).
-  server: { host: "::", port: 8080 },
+  server: {
+    host: "::",
+    port: 8080,
+    headers: {
+      "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
+    },
+  },
   plugins: [
     tailwindcss(),
     tsConfigPaths({ projects: ["./tsconfig.json"] }),
@@ -39,8 +45,8 @@ export default defineConfig(({ command }) => ({
       // Envoltorio de errores de SSR del proyecto (src/server.ts)
       server: { entry: "server" },
     }),
-    // Solo en build. Mismo destino que hoy (Cloudflare); se revisa al decidir el despliegue.
-    ...(command === "build" ? [nitro({ defaultPreset: "cloudflare-module" })] : []),
+    // Solo en build. Destino Netlify.
+    ...(command === "build" ? [nitro({ defaultPreset: "netlify" })] : []),
     viteReact(),
   ],
 }));

@@ -35,22 +35,50 @@ export const realConfig = {
   appId: env["VITE_FIREBASE_REAL_APP_ID"] || "",
 };
 
-// Verificación de si la configuración real está provista
-export const isRealConfigured = Boolean(
-  realConfig.apiKey &&
-  realConfig.projectId &&
-  realConfig.apiKey.trim().length > 0 &&
-  realConfig.projectId.trim().length > 0
-);
+export function evaluateFirebaseConfig(target: string, config: typeof realConfig) {
+  const isReal = target.toLowerCase() === "real";
+  const isConfigured = Boolean(
+    config.apiKey &&
+    config.projectId &&
+    config.apiKey.trim().length > 0 &&
+    config.projectId.trim().length > 0
+  );
+  const isConfigError = isReal && !isConfigured;
+  const configErrorMessage = isConfigError
+    ? "Configuración de Firebase incompleta: Se solicitó el entorno 'real' (VITE_FIREBASE_TARGET=real), pero las variables reales (VITE_FIREBASE_REAL_*) no están configuradas en el entorno. Por seguridad estricta, la aplicación no utilizará el entorno de desarrollo ('dev')."
+    : null;
+  const targetOutput: "dev" | "real" = isReal ? "real" : "dev";
+
+  return {
+    isReal,
+    isConfigured,
+    isConfigError,
+    configErrorMessage,
+    activeTarget: targetOutput,
+  };
+}
 
 // Destino seleccionado por variable de entorno: 'real' o 'dev' (predeterminado)
-const requestedTarget = (env["VITE_FIREBASE_TARGET"] || "dev").toLowerCase();
+export const requestedTarget = (env["VITE_FIREBASE_TARGET"] || "dev").toLowerCase();
 
-// Si se solicita 'real' pero sus variables están vacías, hace fallback seguro a 'dev'
-export const activeFirebaseTarget: "dev" | "real" =
-  requestedTarget === "real" && isRealConfigured ? "real" : "dev";
+const evaluation = evaluateFirebaseConfig(requestedTarget, realConfig);
+export const isRealConfigured = evaluation.isConfigured;
+export const isFirebaseConfigError = evaluation.isConfigError;
+export const firebaseConfigErrorMessage: string | null = evaluation.configErrorMessage;
+export const activeFirebaseTarget: "dev" | "real" = evaluation.activeTarget;
 
-export const firebaseConfig = activeFirebaseTarget === "real" ? realConfig : devConfig;
+export const firebaseConfig = activeFirebaseTarget === "real"
+  ? (isRealConfigured
+      ? realConfig
+      : {
+          apiKey: "missing-real-api-key",
+          authDomain: "missing-real-auth-domain",
+          projectId: "missing-real-project-id",
+          storageBucket: "missing-real-storage-bucket",
+          messagingSenderId: "0000000000",
+          appId: "1:0000000000:web:00000000000000000000",
+        })
+  : devConfig;
 
 export const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 export const auth = getAuth(app);
@@ -70,6 +98,9 @@ export function setFirestoreInstance(f: any): void {
   _customFirestore = f;
 }
 export function getFirestoreInstance(): Firestore {
+  if (isFirebaseConfigError) {
+    throw new Error(firebaseConfigErrorMessage!);
+  }
   return _customFirestore || firestore;
 }
 
@@ -77,6 +108,9 @@ export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: "select_account" });
 
 export async function loginWithGoogleFirebase(): Promise<User> {
+  if (isFirebaseConfigError) {
+    throw new Error(firebaseConfigErrorMessage!);
+  }
   const result = await signInWithPopup(auth, googleProvider);
   return result.user;
 }

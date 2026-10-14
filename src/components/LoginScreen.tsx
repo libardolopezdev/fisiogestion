@@ -27,7 +27,16 @@ import { normalizeRecoveryCode, MIN_PASSWORD_LENGTH } from "@/lib/e2eeCrypto";
 import type { UserCryptoMeta } from "@/lib/e2eeCrypto";
 
 export function LoginScreen() {
-  const { user, isAuthenticated, cryptoState, loginWithGoogle, loginAsGuest, logout, loading } = useAuth();
+  const {
+    user,
+    isAuthenticated,
+    cryptoState,
+    firebaseConfigError,
+    loginWithGoogle,
+    loginAsGuest,
+    logout,
+    loading,
+  } = useAuth();
 
   // Estados para configuración inicial (Primer Ingreso)
   const [setupStep, setSetupStep] = useState<"password" | "confirm_code">("password");
@@ -65,6 +74,10 @@ export function LoginScreen() {
 
   // 1. Login con Google
   const handleGoogleLogin = async () => {
+    if (firebaseConfigError) {
+      toast.error(firebaseConfigError);
+      return;
+    }
     try {
       const u = await loginWithGoogle();
       toast.success(`Sesión iniciada con Google (${u.email})`);
@@ -220,13 +233,29 @@ export function LoginScreen() {
           {/* CASO 1: NO AUTENTICADO EN GOOGLE */}
           {!isAuthenticated ? (
             <div className="space-y-4">
-              <p className="text-xs text-muted-foreground text-center mb-2">
-                Inicia sesión con tu cuenta de Google autorizada en Firebase.
-              </p>
+              {firebaseConfigError ? (
+                <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-xs text-destructive">
+                  <div className="flex items-center gap-2 font-bold mb-1.5">
+                    <ShieldAlert className="size-4 shrink-0" />
+                    <span>Error de Configuración de Firebase</span>
+                  </div>
+                  <p className="text-foreground font-medium leading-relaxed">
+                    {firebaseConfigError}
+                  </p>
+                  <p className="text-muted-foreground mt-2 text-[11px] leading-normal">
+                    Se solicitó modo <code>real</code> pero las variables de entorno de producción están vacías. No se utilizará la configuración de desarrollo por motivos de seguridad clínica.
+                  </p>
+                </div>
+              ) : (
+                <p className="text-xs text-muted-foreground text-center mb-2">
+                  Inicia sesión con tu cuenta de Google autorizada en Firebase.
+                </p>
+              )}
+
               <button
                 onClick={handleGoogleLogin}
-                disabled={loading}
-                className="w-full flex items-center justify-center gap-3 py-3.5 px-4 rounded-xl border border-border bg-card hover:bg-muted/70 active:scale-[0.99] transition-all font-semibold text-sm text-foreground shadow-sm hover:shadow group cursor-pointer disabled:opacity-60"
+                disabled={loading || Boolean(firebaseConfigError)}
+                className="w-full flex items-center justify-center gap-3 py-3.5 px-4 rounded-xl border border-border bg-card hover:bg-muted/70 active:scale-[0.99] transition-all font-semibold text-sm text-foreground shadow-sm hover:shadow group cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {loading ? (
                   <div className="flex items-center gap-2">
@@ -246,16 +275,18 @@ export function LoginScreen() {
                 )}
               </button>
 
-              <div className="pt-2">
-                <button
-                  type="button"
-                  onClick={loginAsGuest}
-                  className="w-full text-xs text-muted-foreground hover:text-foreground py-1.5 transition-colors text-center inline-flex items-center justify-center gap-1.5 group"
-                >
-                  <span>Acceso local de prueba (Emulador / UID Dev)</span>
-                  <ArrowRight className="size-3 group-hover:translate-x-0.5 transition-transform" />
-                </button>
-              </div>
+              {!firebaseConfigError && (
+                <div className="pt-2">
+                  <button
+                    type="button"
+                    onClick={loginAsGuest}
+                    className="w-full text-xs text-muted-foreground hover:text-foreground py-1.5 transition-colors text-center inline-flex items-center justify-center gap-1.5 group"
+                  >
+                    <span>Acceso local de prueba (Emulador / UID Dev)</span>
+                    <ArrowRight className="size-3 group-hover:translate-x-0.5 transition-transform" />
+                  </button>
+                </div>
+              )}
             </div>
           ) : cryptoState.error ? (
             /* CASO DE ERROR AL VERIFICAR CLAVES CRIPTOGRÁFICAS */
