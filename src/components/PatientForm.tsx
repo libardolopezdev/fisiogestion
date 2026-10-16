@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
+import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { BookmarkCheck, ChevronDown } from "lucide-react";
 import { Modal } from "./AppShell";
-import { saveRow } from "@/lib/db";
-import type { Patient, PatientPlan } from "@/lib/types";
+import { saveRow, useRows } from "@/lib/db";
+import { fullName, type Patient, type PatientPlan } from "@/lib/types";
 
 const F: { k: keyof Patient; label: string; type?: string; opts?: string[] }[] = [
   { k: "document_type", label: "Tipo de documento", opts: ["CC", "TI", "CE", "PA", "RC", "PPT"] },
@@ -30,13 +31,44 @@ const EMPTY = { department: "Antioquia", municipality: "Medellín", document_typ
 
 export function PatientForm({ open, onClose, initial }: { open: boolean; onClose: () => void; initial?: Patient }) {
   const [p, setP] = useState<Partial<Patient>>(initial ?? EMPTY);
+  const navigate = useNavigate();
+  const patients = useRows<Patient>("patients") ?? [];
+
+  const duplicatePatient = useMemo(() => {
+    const docType = p.document_type?.trim();
+    const docNum = p.document_number?.trim();
+    if (!docType || !docNum) return null;
+    return (
+      patients.find(
+        (item) =>
+          item.id !== initial?.id &&
+          item.document_type === docType &&
+          (item.document_number || "").trim() === docNum
+      ) ?? null
+    );
+  }, [patients, p.document_type, p.document_number, initial?.id]);
+
   const save = async () => {
-    if (!p.first_name || !p.phone) { toast.error("Nombre y celular son obligatorios"); return; }
+    if (!p.document_number || !p.document_number.trim()) {
+      toast.error("El número de documento es obligatorio");
+      return;
+    }
+    if (!p.first_name || !p.phone) {
+      toast.error("Nombre y celular son obligatorios");
+      return;
+    }
+    if (!initial && duplicatePatient) {
+      toast.error(
+        `Ya existe un paciente registrado con ese número de documento. Busca '${fullName(duplicatePatient)}' en el listado.`
+      );
+      return;
+    }
     await saveRow<Patient>("patients", { ...(p as Patient), id: p.id ?? "" });
     toast.success("Paciente guardado");
     if (!initial) setP(EMPTY);
     onClose();
   };
+
   return (
     <Modal open={open} onClose={onClose} title={initial ? "Editar paciente" : "Nuevo paciente"}>
       <div className="grid gap-3 sm:grid-cols-2">
@@ -49,6 +81,29 @@ export function PatientForm({ open, onClose, initial }: { open: boolean; onClose
               </select>
             ) : (
               <input className="input" type={f.type ?? "text"} value={(p[f.k] as string) ?? ""} onChange={(e) => setP({ ...p, [f.k]: e.target.value })} />
+            )}
+            {f.k === "document_number" && duplicatePatient && (
+              <div className="mt-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-950 dark:text-amber-200">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <span>
+                    ⚠️ Ya existe un paciente con este documento:{" "}
+                    <strong>{fullName(duplicatePatient)}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      navigate({
+                        to: "/pacientes/$id",
+                        params: { id: duplicatePatient.id },
+                      });
+                    }}
+                    className="font-semibold underline text-amber-800 dark:text-amber-300 hover:text-amber-950 dark:hover:text-amber-100 text-left shrink-0 cursor-pointer"
+                  >
+                    Ver paciente →
+                  </button>
+                </div>
+              </div>
             )}
           </div>
         ))}
