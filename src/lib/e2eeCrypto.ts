@@ -3,7 +3,13 @@
  * Utiliza exclusivamente la Web Crypto API nativa (Zero-Knowledge, sin dependencias externas).
  */
 
-import { computeIntegrityHash as computeClinicalIntegrityHashExisting } from "./draftSecurity";
+import {
+  computeIntegrityHash as computeClinicalIntegrityHashExisting,
+  canonicalStringify,
+  canonicalJsonStringify,
+} from "./draftSecurity";
+
+export { canonicalStringify, canonicalJsonStringify };
 
 export const MIN_ITERATIONS = 600000;
 export const MAX_ITERATIONS = 5000000;
@@ -31,25 +37,6 @@ export interface EncryptedPayload {
 
 // Re-exportar la función clínica existente para firmas de historia clínica
 export const computeClinicalIntegrityHash = computeClinicalIntegrityHashExisting;
-
-/**
- * Serialización canónica determinista: ordena recursivamente todas las claves de objetos,
- * formatea arrays de manera canónica y maneja tipos primitivos de forma consistente.
- * Reutilizable tanto para cifrado como para hashes de integridad SHA-256.
- */
-export function canonicalJsonStringify(obj: unknown): string {
-  if (obj === null || typeof obj !== "object") {
-    return JSON.stringify(obj);
-  }
-  if (Array.isArray(obj)) {
-    return "[" + obj.map((item) => canonicalJsonStringify(item)).join(",") + "]";
-  }
-  const keys = Object.keys(obj as Record<string, unknown>).sort();
-  const entries = keys.map(
-    (k) => `${JSON.stringify(k)}:${canonicalJsonStringify((obj as Record<string, unknown>)[k])}`
-  );
-  return "{" + entries.join(",") + "}";
-}
 
 /**
  * Calcula el hash SHA-256 canónico en formato hexadecimal (64 caracteres)
@@ -113,10 +100,14 @@ export function validatePassword(password: string): void {
     throw new Error("La contraseña es requerida.");
   }
   if (password.length < MIN_PASSWORD_LENGTH) {
-    throw new Error(`La contraseña debe tener al menos ${MIN_PASSWORD_LENGTH} caracteres de longitud.`);
+    throw new Error(
+      `La contraseña debe tener al menos ${MIN_PASSWORD_LENGTH} caracteres de longitud.`,
+    );
   }
   if (password.length > MAX_PASSWORD_LENGTH) {
-    throw new Error(`La contraseña no puede exceder ${MAX_PASSWORD_LENGTH} caracteres de longitud.`);
+    throw new Error(
+      `La contraseña no puede exceder ${MAX_PASSWORD_LENGTH} caracteres de longitud.`,
+    );
   }
 }
 
@@ -129,12 +120,21 @@ export function validateCryptoMeta(meta: UserCryptoMeta): void {
     throw new Error("Metadatos criptográficos inválidos.");
   }
   if (!meta.iterations || typeof meta.iterations !== "number" || meta.iterations < MIN_ITERATIONS) {
-    throw new Error(`Parámetros criptográficos inseguros: iteraciones inferiores a ${MIN_ITERATIONS}.`);
+    throw new Error(
+      `Parámetros criptográficos inseguros: iteraciones inferiores a ${MIN_ITERATIONS}.`,
+    );
   }
   if (meta.iterations > MAX_ITERATIONS) {
-    throw new Error(`Parámetros criptográficos inseguros: iteraciones (${meta.iterations}) superan el tope máximo de ${MAX_ITERATIONS}.`);
+    throw new Error(
+      `Parámetros criptográficos inseguros: iteraciones (${meta.iterations}) superan el tope máximo de ${MAX_ITERATIONS}.`,
+    );
   }
-  if (!meta.salt_pass || !meta.salt_recovery || !meta.wrapped_dek_pass || !meta.wrapped_dek_recovery) {
+  if (
+    !meta.salt_pass ||
+    !meta.salt_recovery ||
+    !meta.wrapped_dek_pass ||
+    !meta.wrapped_dek_recovery
+  ) {
     throw new Error("Metadatos criptográficos incompletos: faltan parámetros de envoltura.");
   }
 }
@@ -202,7 +202,11 @@ export function normalizeRecoveryCode(rawCode: string): string {
  * Deriva una clave de envoltura (KEK) usando PBKDF2-SHA256 con algoritmo AES-KW.
  * Aplica normalización Unicode NFKC para garantizar que strings NFD y NFC deriven exactamente la misma KEK.
  */
-async function deriveKek(secret: string, salt: ArrayBuffer, iterations: number): Promise<CryptoKey> {
+async function deriveKek(
+  secret: string,
+  salt: ArrayBuffer,
+  iterations: number,
+): Promise<CryptoKey> {
   const subtle = cryptoSubtle();
   const normalizedSecret = secret.normalize("NFKC");
   const keyMaterial = await subtle.importKey(
@@ -210,7 +214,7 @@ async function deriveKek(secret: string, salt: ArrayBuffer, iterations: number):
     new TextEncoder().encode(normalizedSecret),
     "PBKDF2",
     false,
-    ["deriveKey"]
+    ["deriveKey"],
   );
 
   return subtle.deriveKey(
@@ -223,7 +227,7 @@ async function deriveKek(secret: string, salt: ArrayBuffer, iterations: number):
     keyMaterial,
     { name: "AES-KW", length: 256 },
     false,
-    ["wrapKey", "unwrapKey"]
+    ["wrapKey", "unwrapKey"],
   );
 }
 
@@ -236,7 +240,7 @@ async function deriveKek(secret: string, salt: ArrayBuffer, iterations: number):
  */
 export async function setupUserCrypto(
   password: string,
-  iterations: number = MIN_ITERATIONS
+  iterations: number = MIN_ITERATIONS,
 ): Promise<{
   meta: UserCryptoMeta;
   recoveryCode: string;
@@ -255,7 +259,7 @@ export async function setupUserCrypto(
   let tempDek: CryptoKey | null = await subtle.generateKey(
     { name: "AES-GCM", length: 256 },
     true, // extractable momentáneo para wrapKey
-    ["encrypt", "decrypt"]
+    ["encrypt", "decrypt"],
   );
 
   // 2. Generar sales independientes de 32 bytes
@@ -286,7 +290,7 @@ export async function setupUserCrypto(
     "AES-KW",
     { name: "AES-GCM", length: 256 },
     false, // extractable: false estricto
-    ["encrypt", "decrypt"]
+    ["encrypt", "decrypt"],
   );
 
   const now = new Date().toISOString();
@@ -309,7 +313,7 @@ export async function setupUserCrypto(
  */
 export async function unlockWithPassword(
   meta: UserCryptoMeta,
-  password: string
+  password: string,
 ): Promise<CryptoKey> {
   validateCryptoMeta(meta);
   const subtle = cryptoSubtle();
@@ -326,7 +330,7 @@ export async function unlockWithPassword(
       "AES-KW",
       { name: "AES-GCM", length: 256 },
       false, // extractable: false estricto
-      ["encrypt", "decrypt"]
+      ["encrypt", "decrypt"],
     );
   } catch {
     throw new Error("Contraseña incorrecta o metadatos corruptos.");
@@ -343,7 +347,7 @@ export async function unlockWithPassword(
 export async function changePassword(
   meta: UserCryptoMeta,
   currentPassword: string,
-  newPassword: string
+  newPassword: string,
 ): Promise<{
   updatedMeta: UserCryptoMeta;
   operationalDek: CryptoKey;
@@ -366,7 +370,7 @@ export async function changePassword(
       "AES-KW",
       { name: "AES-GCM", length: 256 },
       true, // extractable momentáneo
-      ["encrypt", "decrypt"]
+      ["encrypt", "decrypt"],
     );
   } catch {
     throw new Error("La contraseña actual es incorrecta.");
@@ -390,7 +394,7 @@ export async function changePassword(
     "AES-KW",
     { name: "AES-GCM", length: 256 },
     false, // extractable: false
-    ["encrypt", "decrypt"]
+    ["encrypt", "decrypt"],
   );
 
   const updatedMeta: UserCryptoMeta = {
@@ -413,7 +417,7 @@ export async function changePassword(
 export async function recoverAndResetPassword(
   meta: UserCryptoMeta,
   recoveryCode: string,
-  newPassword: string
+  newPassword: string,
 ): Promise<{
   updatedMeta: UserCryptoMeta;
   operationalDek: CryptoKey;
@@ -436,7 +440,7 @@ export async function recoverAndResetPassword(
       "AES-KW",
       { name: "AES-GCM", length: 256 },
       true, // extractable momentáneo para re-envolver
-      ["encrypt", "decrypt"]
+      ["encrypt", "decrypt"],
     );
   } catch {
     throw new Error("Código de recuperación incorrecto o inválido.");
@@ -458,7 +462,7 @@ export async function recoverAndResetPassword(
     "AES-KW",
     { name: "AES-GCM", length: 256 },
     false, // extractable: false
-    ["encrypt", "decrypt"]
+    ["encrypt", "decrypt"],
   );
 
   const updatedMeta: UserCryptoMeta = {
@@ -480,7 +484,7 @@ export async function encryptDocument<T extends Record<string, unknown>>(
   dek: CryptoKey,
   collection: string,
   id: string,
-  data: T
+  data: T,
 ): Promise<EncryptedPayload> {
   if (!collection || !id) {
     throw new Error("Colección e ID son obligatorios como Additional Authenticated Data (AAD).");
@@ -500,7 +504,7 @@ export async function encryptDocument<T extends Record<string, unknown>>(
       additionalData: aad as BufferSource,
     },
     dek,
-    plaintextBytes
+    plaintextBytes,
   );
 
   return {
@@ -514,8 +518,27 @@ export const CLEAR_FIELDS_BY_COLLECTION: Record<string, string[]> = {
   patients: ["id", "is_active", "created_at"],
   patient_plans: ["id", "patient_id", "status", "created_at"],
   appointments: ["id", "patient_id", "plan_id", "start_time", "status", "modality", "created_at"],
-  evaluations: ["id", "patient_id", "type", "date", "is_locked", "signed_at", "signed_by", "integrity_hash", "created_at"],
-  encounters: ["id", "patient_id", "appointment_id", "date", "is_locked", "signed_at", "integrity_hash", "created_at"],
+  evaluations: [
+    "id",
+    "patient_id",
+    "type",
+    "date",
+    "is_locked",
+    "signed_at",
+    "signed_by",
+    "integrity_hash",
+    "created_at",
+  ],
+  encounters: [
+    "id",
+    "patient_id",
+    "appointment_id",
+    "date",
+    "is_locked",
+    "signed_at",
+    "integrity_hash",
+    "created_at",
+  ],
   encounter_corrections: ["id", "encounter_id", "author", "created_at"],
   payments: ["id", "patient_id", "plan_id", "appointment_id", "date", "created_at"],
   user_crypto_keys: ["salt_pass", "iterations", "salt_recovery", "created_at"],
@@ -531,7 +554,7 @@ export const CLEAR_FIELDS_BY_COLLECTION: Record<string, string[]> = {
 export function buildFirestoreEncryptedDocument<T extends Record<string, unknown>>(
   collection: string,
   row: T,
-  encrypted: EncryptedPayload
+  encrypted: EncryptedPayload,
 ): Record<string, unknown> {
   const allowed = CLEAR_FIELDS_BY_COLLECTION[collection];
   if (!allowed) {
@@ -551,7 +574,10 @@ export function buildFirestoreEncryptedDocument<T extends Record<string, unknown
   if (collection === "patients" && typeof out["is_active"] !== "boolean") {
     out["is_active"] = true;
   }
-  if ((collection === "evaluations" || collection === "encounters") && typeof out["is_locked"] !== "boolean") {
+  if (
+    (collection === "evaluations" || collection === "encounters") &&
+    typeof out["is_locked"] !== "boolean"
+  ) {
     out["is_locked"] = false;
   }
 
@@ -610,11 +636,11 @@ export async function decryptDocument<T extends Record<string, unknown>>(
   collection: string,
   id: string,
   payload: EncryptedPayload,
-  clearFieldsToVerify: Record<string, unknown>
+  clearFieldsToVerify: Record<string, unknown>,
 ): Promise<T> {
   if (!clearFieldsToVerify || typeof clearFieldsToVerify !== "object") {
     throw new Error(
-      "clearFieldsToVerify es obligatorio: debe proporcionarse el registro con los campos en claro."
+      "clearFieldsToVerify es obligatorio: debe proporcionarse el registro con los campos en claro.",
     );
   }
   if (!payload || !payload.cipher_text || !payload.iv) {
@@ -638,11 +664,11 @@ export async function decryptDocument<T extends Record<string, unknown>>(
         additionalData: aad,
       },
       dek,
-      cipherBytes
+      cipherBytes,
     );
   } catch {
     throw new Error(
-      `Fallo de descifrado o verificación de integridad (posible alteración de datos o trasplante entre colecciones/IDs: ${collection}/${id}).`
+      `Fallo de descifrado o verificación de integridad (posible alteración de datos o trasplante entre colecciones/IDs: ${collection}/${id}).`,
     );
   }
 
@@ -652,7 +678,10 @@ export async function decryptDocument<T extends Record<string, unknown>>(
   for (const field of expectedFields) {
     // updated_at queda expresamente fuera de la verificación (lo asigna el servidor)
     // Para encounter_corrections, created_at también lo asigna el servidor mediante serverTimestamp()
-    if (field === "updated_at" || (collection === "encounter_corrections" && field === "created_at")) {
+    if (
+      field === "updated_at" ||
+      (collection === "encounter_corrections" && field === "created_at")
+    ) {
       continue;
     }
 
@@ -670,21 +699,21 @@ export async function decryptDocument<T extends Record<string, unknown>>(
     // 2. Un campo en claro presente en el registro pero que falta en el cifrado se rechaza
     if (clearVal !== null && decryptedVal === null) {
       throw new Error(
-        `Rechazado por discrepancia de integridad: el campo en claro '${field}' ('${String(rawClear)}') está ausente en el documento cifrado autenticado.`
+        `Rechazado por discrepancia de integridad: el campo en claro '${field}' ('${String(rawClear)}') está ausente en el documento cifrado autenticado.`,
       );
     }
 
     // 3. Un campo cifrado presente que falta en el documento en claro se rechaza
     if (clearVal === null && decryptedVal !== null) {
       throw new Error(
-        `Rechazado por discrepancia de integridad: el campo '${field}' está ausente en el documento en claro pero presente en el documento cifrado autenticado ('${String(rawDecrypted)}').`
+        `Rechazado por discrepancia de integridad: el campo '${field}' está ausente en el documento en claro pero presente en el documento cifrado autenticado ('${String(rawDecrypted)}').`,
       );
     }
 
     // 4. Comparación normalizada
     if (clearVal !== decryptedVal) {
       throw new Error(
-        `Rechazado por discrepancia de integridad: el campo en claro '${field}' ('${String(rawClear)}') no coincide con el valor cifrado autenticado ('${String(rawDecrypted)}').`
+        `Rechazado por discrepancia de integridad: el campo en claro '${field}' ('${String(rawClear)}') no coincide con el valor cifrado autenticado ('${String(rawDecrypted)}').`,
       );
     }
   }

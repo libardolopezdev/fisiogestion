@@ -1,6 +1,12 @@
 export type Modality = "consultorio" | "domicilio" | "virtual";
 export type ApptStatus = "Pendiente" | "Confirmada" | "Asistió" | "Reprogramada" | "Canceló";
-export const STATUSES: ApptStatus[] = ["Pendiente", "Confirmada", "Asistió", "Reprogramada", "Canceló"];
+export const STATUSES: ApptStatus[] = [
+  "Pendiente",
+  "Confirmada",
+  "Asistió",
+  "Reprogramada",
+  "Canceló",
+];
 export const MODALITIES: { value: Modality; label: string }[] = [
   { value: "consultorio", label: "Consultorio" },
   { value: "domicilio", label: "Domicilio" },
@@ -83,6 +89,8 @@ export interface Encounter {
   free_note: string;
   signed_at: string | null;
   is_locked: boolean;
+  integrity_hash?: string | null;
+  signed_by?: string | null;
 }
 export interface Correction {
   id: string;

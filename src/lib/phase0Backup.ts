@@ -1,7 +1,12 @@
 import { SCHEMA, TableName, db } from "./db";
 import { decrypt } from "./crypto";
-import { computeClinicalIntegrityHash, decryptDocument } from "./e2eeCrypto";
+import {
+  computeClinicalIntegrityHash,
+  decryptDocument,
+  canonicalJsonStringify,
+} from "./e2eeCrypto";
 import { getOperationalDek } from "./cryptoSession";
+import { verifyEvaluationIntegrity, verifyEncounterIntegrity } from "./draftSecurity";
 
 export interface Phase0Diagnostics {
   tableCounts: Record<TableName, number>;
@@ -59,19 +64,7 @@ function base64ToBuffer(base64: string): ArrayBuffer {
   return bytes.buffer;
 }
 
-export function canonicalJsonStringify(obj: unknown): string {
-  if (obj === null || typeof obj !== "object") {
-    return JSON.stringify(obj);
-  }
-  if (Array.isArray(obj)) {
-    return "[" + obj.map((item) => canonicalJsonStringify(item)).join(",") + "]";
-  }
-  const keys = Object.keys(obj as Record<string, unknown>).sort();
-  const entries = keys.map(
-    (k) => `${JSON.stringify(k)}:${canonicalJsonStringify((obj as Record<string, unknown>)[k])}`
-  );
-  return "{" + entries.join(",") + "}";
-}
+export { canonicalJsonStringify };
 
 export async function computeSha256Hex(text: string): Promise<string> {
   const buffer = await window.crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
@@ -88,7 +81,7 @@ export async function computeSha256Hex(text: string): Promise<string> {
  */
 export async function createPhase0Backup(
   password: string,
-  confirmPassword?: string
+  confirmPassword?: string,
 ): Promise<{
   blob: Blob;
   fileName: string;
@@ -122,7 +115,9 @@ export async function createPhase0Backup(
   }
 
   for (const t of tableNames) {
-    const rawRows = (await db().table(t).toArray()) as Array<{ id: string; data?: string; cipher_text?: string; iv?: string } & Record<string, unknown>>;
+    const rawRows = (await db().table(t).toArray()) as Array<
+      { id: string; data?: string; cipher_text?: string; iv?: string } & Record<string, unknown>
+    >;
     tableCounts[t] = rawRows.length;
     totalRecords += rawRows.length;
     const records: unknown[] = [];
@@ -145,14 +140,16 @@ export async function createPhase0Backup(
       let plainObj: Record<string, unknown>;
       if (r.cipher_text && r.iv) {
         if (!dek) {
-          throw new Error("Bóveda criptográfica bloqueada: ingrese su contraseña maestra para generar el respaldo.");
+          throw new Error(
+            "Bóveda criptográfica bloqueada: ingrese su contraseña maestra para generar el respaldo.",
+          );
         }
         plainObj = await decryptDocument<Record<string, unknown>>(
           dek,
           t,
           r.id,
           { cipher_text: r.cipher_text, iv: r.iv, v: 1 },
-          r
+          r,
         );
       } else if (r.data) {
         plainObj = decrypt<Record<string, unknown>>(r.data);
@@ -205,7 +202,7 @@ export async function createPhase0Backup(
     new TextEncoder().encode(password),
     "PBKDF2",
     false,
-    ["deriveKey"]
+    ["deriveKey"],
   );
 
   const backupKey = await window.crypto.subtle.deriveKey(
@@ -218,7 +215,7 @@ export async function createPhase0Backup(
     keyMaterial,
     { name: "AES-GCM", length: 256 },
     false,
-    ["encrypt"]
+    ["encrypt"],
   );
 
   // Cifrar con AES-GCM y AAD
@@ -229,7 +226,7 @@ export async function createPhase0Backup(
       additionalData: AAD_PHASE0,
     },
     backupKey,
-    plaintextBytes
+    plaintextBytes,
   );
 
   const envelope: Phase0BackupEnvelope = {
@@ -329,7 +326,7 @@ export async function requestPersistentStorage(): Promise<boolean> {
  */
 export async function testRestoreBackupInMemory(
   fileContent: string,
-  password: string
+  password: string,
 ): Promise<{
   success: boolean;
   diagnostics: Phase0Diagnostics;
@@ -353,7 +350,9 @@ export async function testRestoreBackupInMemory(
   }
 
   if (!envelope.iterations || envelope.iterations < MIN_ITERATIONS) {
-    throw new Error(`Parámetros inseguros: el archivo requiere al menos ${MIN_ITERATIONS} iteraciones.`);
+    throw new Error(
+      `Parámetros inseguros: el archivo requiere al menos ${MIN_ITERATIONS} iteraciones.`,
+    );
   }
 
   const salt = base64ToBuffer(envelope.salt);
@@ -366,7 +365,7 @@ export async function testRestoreBackupInMemory(
     new TextEncoder().encode(password),
     "PBKDF2",
     false,
-    ["deriveKey"]
+    ["deriveKey"],
   );
 
   const backupKey = await window.crypto.subtle.deriveKey(
@@ -379,7 +378,7 @@ export async function testRestoreBackupInMemory(
     keyMaterial,
     { name: "AES-GCM", length: 256 },
     false,
-    ["decrypt"]
+    ["decrypt"],
   );
 
   let decryptedBuffer: ArrayBuffer;
@@ -391,7 +390,7 @@ export async function testRestoreBackupInMemory(
         additionalData: AAD_PHASE0,
       },
       backupKey,
-      ciphertext
+      ciphertext,
     );
   } catch {
     throw new Error("Error al descifrar el respaldo: contraseña incorrecta o archivo corrupto.");
@@ -427,7 +426,9 @@ export async function testRestoreBackupInMemory(
     }
 
     // Leer registros vivos de IndexedDB (SOLO LECTURA)
-    const liveRawRows = (await db().table(t).toArray()) as Array<{ id: string; data?: string; cipher_text?: string; iv?: string } & Record<string, unknown>>;
+    const liveRawRows = (await db().table(t).toArray()) as Array<
+      { id: string; data?: string; cipher_text?: string; iv?: string } & Record<string, unknown>
+    >;
     const liveHashMap = new Map<string, string>();
 
     for (const liveRow of liveRawRows) {
@@ -439,7 +440,7 @@ export async function testRestoreBackupInMemory(
             t,
             liveRow.id,
             { cipher_text: liveRow.cipher_text, iv: liveRow.iv, v: 1 },
-            liveRow
+            liveRow,
           );
         } else {
           plainLive = liveRow;
@@ -496,57 +497,110 @@ export async function verifyLocalSignedRecordsIntegrity(): Promise<{
   encountersSummary: { totalSigned: number; matching: number };
   message: string;
 }> {
-  const evalRows = (await db().table("evaluations").toArray()) as Array<{ id: string; data: string }>;
+  let liveDek: CryptoKey | null = null;
+  try {
+    liveDek = getOperationalDek();
+  } catch {
+    liveDek = null;
+  }
+
+  // Registros firmados y cifrados que no se pueden leer porque la bóveda está bloqueada.
+  let lockedUnreadable = 0;
+
+  const evalRows = (await db().table("evaluations").toArray()) as Array<
+    { id: string; data?: string; cipher_text?: string; iv?: string } & Record<string, unknown>
+  >;
   let totalSignedEvals = 0;
   let matchingEvals = 0;
 
   for (const r of evalRows) {
-    const plain = decrypt<any>(r.data);
+    let plain: any;
+    let decryptFailed = false;
+    if (r.cipher_text && r.iv) {
+      if (liveDek) {
+        try {
+          plain = await decryptDocument<any>(
+            liveDek,
+            "evaluations",
+            r.id,
+            { cipher_text: r.cipher_text, iv: r.iv, v: 1 },
+            r,
+          );
+        } catch {
+          decryptFailed = true;
+          plain = r;
+        }
+      } else {
+        if (r.is_locked && r.integrity_hash) lockedUnreadable++;
+        continue;
+      }
+    } else if (r.data) {
+      plain = decrypt<any>(r.data);
+    } else {
+      plain = r;
+    }
+
     if (plain?.is_locked && plain?.integrity_hash) {
       totalSignedEvals++;
-      const expected = await computeClinicalIntegrityHash({
-        id: plain.id,
-        patient_id: plain.patient_id,
-        date: plain.date,
-        type: plain.type,
-        clinical_data: plain.clinical_data,
-        signed_at: plain.signed_at,
-        signed_by: plain.signed_by ?? undefined,
-      });
-      if (expected === plain.integrity_hash) {
-        matchingEvals++;
+      if (!decryptFailed) {
+        const check = await verifyEvaluationIntegrity(plain);
+        if (check.verified) {
+          matchingEvals++;
+        }
       }
     }
   }
 
-  const encRows = (await db().table("encounters").toArray()) as Array<{ id: string; data: string }>;
+  const encRows = (await db().table("encounters").toArray()) as Array<
+    { id: string; data?: string; cipher_text?: string; iv?: string } & Record<string, unknown>
+  >;
   let totalSignedEncs = 0;
   let matchingEncs = 0;
 
   for (const r of encRows) {
-    const plain = decrypt<any>(r.data);
+    let plain: any;
+    let decryptFailed = false;
+    if (r.cipher_text && r.iv) {
+      if (liveDek) {
+        try {
+          plain = await decryptDocument<any>(
+            liveDek,
+            "encounters",
+            r.id,
+            { cipher_text: r.cipher_text, iv: r.iv, v: 1 },
+            r,
+          );
+        } catch {
+          decryptFailed = true;
+          plain = r;
+        }
+      } else {
+        if (r.is_locked && r.integrity_hash) lockedUnreadable++;
+        continue;
+      }
+    } else if (r.data) {
+      plain = decrypt<any>(r.data);
+    } else {
+      plain = r;
+    }
+
     if (plain?.is_locked && plain?.integrity_hash) {
       totalSignedEncs++;
-      const canonical = canonicalJsonStringify({
-        id: plain.id,
-        patient_id: plain.patient_id,
-        appointment_id: plain.appointment_id,
-        date: plain.date,
-        eva_pain_score: plain.eva_pain_score,
-        quick_observations: plain.quick_observations,
-        free_note: plain.free_note,
-        signed_at: plain.signed_at,
-      });
-      const expected = await computeSha256Hex(canonical);
-      if (expected === plain.integrity_hash) {
-        matchingEncs++;
+      if (!decryptFailed) {
+        const check = await verifyEncounterIntegrity(plain);
+        if (check.verified) {
+          matchingEncs++;
+        }
       }
     }
   }
 
   const totalSigned = totalSignedEvals + totalSignedEncs;
   const matchingSigned = matchingEvals + matchingEncs;
-  const message = `${matchingSigned} de ${totalSigned} coinciden`;
+  const message =
+    lockedUnreadable > 0
+      ? `${lockedUnreadable} registro(s) firmado(s) cifrado(s) no se pudieron verificar: desbloquea la bóveda e inténtalo de nuevo. ${matchingSigned} de ${totalSigned} coinciden entre los verificables`
+      : `${matchingSigned} de ${totalSigned} coinciden`;
 
   return {
     totalSignedRecords: totalSigned,

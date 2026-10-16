@@ -139,30 +139,26 @@ export async function getRow<T>(t: TableName, id: string): Promise<T | undefined
 
 export async function listRows<T>(t: TableName, field?: string, value?: string): Promise<T[]> {
   const tbl = db().table(t);
-  let rows = (
+
+  // Intentar sincronizar siempre con Firestore para reflejar cambios de otros dispositivos
+  try {
+    const snapshot = await getDocs(collection(getFirestoreInstance(), t));
+    if (!snapshot.empty) {
+      const firestoreRows = snapshot.docs.map((d) => ({
+        id: d.id,
+        ...d.data(),
+      })) as EncryptedFirestoreDoc[];
+      await db().table(t).bulkPut(firestoreRows);
+    }
+  } catch {
+    // Modo sin conexión o error de red: continuar con la caché local
+  }
+
+  const rows = (
     field && value !== undefined
       ? await tbl.where(field).equals(value).toArray()
       : await tbl.toArray()
   ) as EncryptedFirestoreDoc[];
-
-  // Si la caché local está vacía, intentar una sincronización inicial desde Firestore
-  if (rows.length === 0) {
-    try {
-      const snapshot = await getDocs(collection(getFirestoreInstance(), t));
-      if (!snapshot.empty) {
-        const firestoreRows = snapshot.docs.map((d) => ({
-          id: d.id,
-          ...d.data(),
-        })) as EncryptedFirestoreDoc[];
-        await db().table(t).bulkPut(firestoreRows);
-        rows = field && value !== undefined
-          ? await tbl.where(field).equals(value).toArray()
-          : await tbl.toArray();
-      }
-    } catch {
-      // Modo sin conexión
-    }
-  }
 
   let dek: CryptoKey;
   try {
