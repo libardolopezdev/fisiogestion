@@ -1,5 +1,6 @@
 import Dexie from "dexie";
 import { useLiveQuery } from "dexie-react-hooks";
+import { useState, useEffect } from "react";
 import {
   doc,
   getDoc,
@@ -381,13 +382,36 @@ export async function removeRow(t: TableName, id: string): Promise<void> {
 }
 
 export function useRows<T>(t: TableName, field?: string, value?: string): T[] | undefined {
-  return useLiveQuery(() => listRows<T>(t, field, value) as Promise<any>, [t, field, value]) as T[] | undefined;
+  const [version, setVersion] = useState(0);
+
+  useEffect(() => {
+    const handleStateChange = () => setVersion((v) => v + 1);
+    if (typeof window !== "undefined") {
+      window.addEventListener("fg-crypto-state-changed", handleStateChange);
+      return () => window.removeEventListener("fg-crypto-state-changed", handleStateChange);
+    }
+  }, []);
+
+  return useLiveQuery(
+    () => listRows<T>(t, field, value) as Promise<any>,
+    [t, field, value, version]
+  ) as T[] | undefined;
 }
 
 export function useRow<T>(t: TableName, id?: string): T | undefined | null {
+  const [version, setVersion] = useState(0);
+
+  useEffect(() => {
+    const handleStateChange = () => setVersion((v) => v + 1);
+    if (typeof window !== "undefined") {
+      window.addEventListener("fg-crypto-state-changed", handleStateChange);
+      return () => window.removeEventListener("fg-crypto-state-changed", handleStateChange);
+    }
+  }, []);
+
   return useLiveQuery(
     async (): Promise<any> => (id ? ((await getRow<any>(t, id)) ?? null) : null),
-    [t, id]
+    [t, id, version]
   ) as T | undefined | null;
 }
 
