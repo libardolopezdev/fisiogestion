@@ -14,6 +14,8 @@ import {
   UserCryptoMeta,
 } from "./e2eeCrypto";
 import { destroyDraftSessionKey, purgeAllDrafts } from "./draftSecurity";
+import { startRealtimeSync, stopRealtimeSync } from "./firestoreSync";
+import { TableName, SCHEMA } from "./db";
 
 let _operationalDek: CryptoKey | null = null;
 let _cryptoMeta: UserCryptoMeta | null = null;
@@ -64,6 +66,8 @@ export function getOperationalDek(): CryptoKey {
  * crear o sobrescribir claves.
  */
 export async function initCryptoSession(uid: string): Promise<CryptoSessionState> {
+  stopRealtimeSync();
+
   _activeUid = uid;
   _operationalDek = null;
   _isLocked = true;
@@ -92,6 +96,7 @@ export async function initCryptoSession(uid: string): Promise<CryptoSessionState
   }
 
   notifyStateChanged();
+  startRealtimeSync(Object.keys(SCHEMA) as TableName[]);
   return getCryptoSessionState();
 }
 
@@ -209,6 +214,7 @@ export async function recoverSession(
  * Destruye la DEK de la memoria, purga borradores y marca la bóveda como bloqueada.
  */
 export function lockCryptoSession(): void {
+  stopRealtimeSync();
   _operationalDek = null;
   _isLocked = true;
   _pendingRecoveryCode = null;

@@ -19,6 +19,7 @@ import {
 import { getOperationalDek } from "./cryptoSession";
 import { uid } from "./format";
 
+
 export type TableName =
   | "patients"
   | "patient_plans"
@@ -140,20 +141,6 @@ export async function getRow<T>(t: TableName, id: string): Promise<T | undefined
 
 export async function listRows<T>(t: TableName, field?: string, value?: string): Promise<T[]> {
   const tbl = db().table(t);
-
-  // Intentar sincronizar siempre con Firestore para reflejar cambios de otros dispositivos
-  try {
-    const snapshot = await getDocs(collection(getFirestoreInstance(), t));
-    if (!snapshot.empty) {
-      const firestoreRows = snapshot.docs.map((d) => ({
-        id: d.id,
-        ...d.data(),
-      })) as EncryptedFirestoreDoc[];
-      await db().table(t).bulkPut(firestoreRows);
-    }
-  } catch {
-    // Modo sin conexión o error de red: continuar con la caché local
-  }
 
   const rows = (
     field && value !== undefined
@@ -385,11 +372,10 @@ export function useRows<T>(t: TableName, field?: string, value?: string): T[] | 
   const [version, setVersion] = useState(0);
 
   useEffect(() => {
+    if (typeof window === "undefined") return undefined;
     const handleStateChange = () => setVersion((v) => v + 1);
-    if (typeof window !== "undefined") {
-      window.addEventListener("fg-crypto-state-changed", handleStateChange);
-      return () => window.removeEventListener("fg-crypto-state-changed", handleStateChange);
-    }
+    window.addEventListener("fg-crypto-state-changed", handleStateChange);
+    return () => window.removeEventListener("fg-crypto-state-changed", handleStateChange);
   }, []);
 
   return useLiveQuery(
@@ -402,11 +388,10 @@ export function useRow<T>(t: TableName, id?: string): T | undefined | null {
   const [version, setVersion] = useState(0);
 
   useEffect(() => {
+    if (typeof window === "undefined") return undefined;
     const handleStateChange = () => setVersion((v) => v + 1);
-    if (typeof window !== "undefined") {
-      window.addEventListener("fg-crypto-state-changed", handleStateChange);
-      return () => window.removeEventListener("fg-crypto-state-changed", handleStateChange);
-    }
+    window.addEventListener("fg-crypto-state-changed", handleStateChange);
+    return () => window.removeEventListener("fg-crypto-state-changed", handleStateChange);
   }, []);
 
   return useLiveQuery(
