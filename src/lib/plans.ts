@@ -25,3 +25,30 @@ export async function recomputePlan(planId: string) {
     status: completed >= plan.total_sessions && plan.total_sessions > 0 ? "Completado" : "Activo",
   });
 }
+
+/**
+ * Solo cuentan las citas con estado Asistió. Definido por la profesional.
+ * Citas canceladas, pendientes o reprogramadas no suman a la deuda.
+ * Los pagos sin plan_id restan del total.
+ */
+export function looseSessionsSummary(
+  appointments: Pick<Appointment, "plan_id" | "status" | "price">[] = [],
+  payments: Pick<Payment, "plan_id" | "amount">[] = []
+) {
+  const looseAppts = appointments.filter((a) => !a.plan_id);
+  const attendedAppts = looseAppts.filter((a) => a.status === "Asistió");
+
+  const total_fee = attendedAppts.reduce((sum, a) => sum + Number(a.price || 0), 0);
+  const paid_amount = payments
+    .filter((p) => !p.plan_id)
+    .reduce((sum, p) => sum + Number(p.amount || 0), 0);
+  const pending = Math.max(0, total_fee - paid_amount);
+
+  return {
+    total_fee,
+    paid_amount,
+    pending,
+    attended_sessions: attendedAppts.length,
+    total_sessions: looseAppts.length,
+  };
+}
