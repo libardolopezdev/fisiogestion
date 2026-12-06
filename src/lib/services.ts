@@ -6,6 +6,7 @@
  *
  * Rates are in COP (Colombian Pesos).
  */
+import { Visit } from "@/domain/Visit";
 import type { ServiceItem, ServiceRates } from "./types";
 
 const STORAGE_KEY = "fg_services_v1";
@@ -86,9 +87,7 @@ export function getRateKey(
   modality: "consultorio" | "domicilio" | "virtual",
   sub_location?: string
 ): keyof ServiceRates {
-  if (modality === "consultorio") return "consultorio";
-  if (modality === "virtual") return "virtual";
-  return sub_location === "otros" ? "domicilio_otros" : "domicilio_medellin";
+  return Visit.rateKeyFor(modality, sub_location);
 }
 
 export function getServiceRate(

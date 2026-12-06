@@ -108,11 +108,12 @@ export abstract class Visit {
 
   /** Dos citas se cruzan si sus horarios se solapan en algún punto. */
   overlaps(other: Visit): boolean {
-    const startA = new Date(this._startTime).getTime();
-    const endA = new Date(this._endTime).getTime();
-    const startB = new Date(other.startTime).getTime();
-    const endB = new Date(other.endTime).getTime();
-    return startA < endB && startB < endA;
+    return Visit.rangesOverlap(
+      this._startTime,
+      this._endTime,
+      other.startTime,
+      other.endTime
+    );
   }
 
   /** Tarifa de esta cita según el servicio y la modalidad. */
@@ -147,6 +148,44 @@ export abstract class Visit {
       address: this._address,
       price: this._price,
     };
+  }
+
+  /**
+   * Regla de cruce de horario, en un solo lugar. Dos intervalos se cruzan
+   * cuando cada uno empieza antes de que el otro termine.
+   */
+  static rangesOverlap(
+    startA: string,
+    endA: string,
+    startB: string,
+    endB: string
+  ): boolean {
+    const a1 = new Date(startA).getTime();
+    const a2 = new Date(endA).getTime();
+    const b1 = new Date(startB).getTime();
+    const b2 = new Date(endB).getTime();
+    if ([a1, a2, b1, b2].some(Number.isNaN)) return false;
+    return a1 < b2 && b1 < a2;
+  }
+
+  /**
+   * Tarifa que le corresponde a una modalidad, sin necesidad de una cita
+   * completa. La respuesta la da la subclase; aquí no hay condicionales.
+   */
+  static rateKeyFor(modality: Modality, subLocation?: string): keyof ServiceRates {
+    return Visit.fromRow({
+      id: "",
+      patient_id: "-",
+      service_id: "",
+      plan_id: "",
+      modality,
+      start_time: "2000-01-01T00:00:00.000Z",
+      end_time: "2000-01-01T01:00:00.000Z",
+      status: "Pendiente",
+      address: "",
+      price: 0,
+      sub_location: subLocation,
+    }).rateKey;
   }
 
   /**

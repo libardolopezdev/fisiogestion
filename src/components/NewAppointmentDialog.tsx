@@ -22,6 +22,7 @@ import { MODALITIES, fullName, type Appointment, type Modality, type Patient, ty
 import { getTemplates, render, waLink } from "@/lib/whatsapp";
 import { fDate, fTime } from "@/lib/format";
 import { getServices, getServiceRate } from "@/lib/services";
+import { Visit } from "@/domain/Visit";
 import { PatientForm, PlanForm } from "./PatientForm";
 
 // ─── helpers ────────────────────────────────────────────────────────────────
@@ -66,13 +67,6 @@ function buildStartTime(dateKey: string, timeValue: string): string {
 function maskDoc(doc: string): string {
   if (!doc || doc.length <= 4) return doc;
   return "···" + doc.slice(-4);
-}
-
-/** Returns the rate key for given modality/sub-location */
-function rateKeyFor(modality: Modality, subLoc: string): "consultorio" | "domicilio_medellin" | "domicilio_otros" | "virtual" {
-  if (modality === "consultorio") return "consultorio";
-  if (modality === "virtual") return "virtual";
-  return subLoc === "otros" ? "domicilio_otros" : "domicilio_medellin";
 }
 
 // ─── PatientSearchSelect ─────────────────────────────────────────────────────
@@ -191,8 +185,7 @@ async function findConflict(startIso: string, endIso: string, excludeId = ""): P
   return all.find((a) =>
     a.id !== excludeId &&
     a.status !== "Canceló" &&
-    a.start_time < endIso &&
-    a.end_time > startIso
+    Visit.rangesOverlap(a.start_time, a.end_time, startIso, endIso)
   );
 }
 
@@ -274,7 +267,7 @@ export function NewAppointmentDialog({ open, onClose, presetPatient }: {
     const svc = services.find((s) => s.id === serviceId);
     if (!svc) return;
     setDuration(svc.duration_min);
-    const key = rateKeyFor(modality, subLoc);
+    const key = Visit.rateKeyFor(modality, subLoc);
     setPrice(svc.rates[key] ?? 0);
   }, [serviceId, modality, subLoc]);
 
@@ -500,7 +493,7 @@ export function NewAppointmentDialog({ open, onClose, presetPatient }: {
             )}
             {!isInPlan && selectedService && (
               <p className="mt-0.5 text-xs text-muted-foreground">
-                Tarifa sugerida: <span className="font-semibold">{cop(selectedService.rates[rateKeyFor(modality, subLoc)])}</span>
+                Tarifa sugerida: <span className="font-semibold">{cop(selectedService.rates[Visit.rateKeyFor(modality, subLoc)])}</span>
               </p>
             )}
           </div>
