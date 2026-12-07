@@ -6,6 +6,45 @@ Diseñado con un modelo de **Cero Conocimiento (Zero-Knowledge)** y costo operat
 
 ---
 
+## Aplicación web
+
+FisioGestión se encuentra desplegada en Netlify y puede utilizarse directamente desde el navegador.
+
+- **Aplicación:** [Acceder a FisioGestión](https://fisiogestion-camila.netlify.app/)
+- **Repositorio:** [GitHub - FisioGestión](https://github.com/libardolopezdev/fisiogestion)
+
+### Tecnologías utilizadas
+
+- React
+- TypeScript
+- Vite
+- Firebase Authentication
+- Cloud Firestore
+- IndexedDB (Dexie)
+- Web Crypto API
+- Vitest
+- Netlify
+
+### Acceso de demostración
+
+El sistema dispone de una cuenta de demostración para la evaluación académica y la realización de pruebas funcionales.
+
+El acceso requiere iniciar sesión con Google y posteriormente ingresar la contraseña maestra para desbloquear la información cifrada.
+
+Las credenciales se proporcionan de forma privada a los evaluadores autorizados.
+
+## Documentación del proyecto
+
+| Documento | Descripción | Enlace |
+|---|---|---|
+| Actividad 2 | Formulación, planificación y alcance del proyecto. | [Consultar PDF](docs/actividad-2.pdf) |
+| Actividad 4 | Diseño, construcción y evaluación del prototipo funcional. | [Consultar PDF](docs/actividad-4.pdf) |
+| Actividad 6 | Implementación del software mediante programación orientada a objetos. | En desarrollo |
+| Manual técnico | Instalación, configuración, arquitectura y pruebas del sistema. | En desarrollo |
+| Diagrama de clases | Representación de las clases y sus relaciones. | En desarrollo |
+
+---
+
 ## Arquitectura del Sistema
 
 ### 1. Autenticación (Google Firebase Auth)
