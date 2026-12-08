@@ -29,7 +29,7 @@ FisioGestión se encuentra desplegada en Netlify y puede utilizarse directamente
 
 El sistema dispone de una cuenta de demostración para la evaluación académica y la realización de pruebas funcionales.
 
-El acceso requiere iniciar sesión con Google y posteriormente ingresar la contraseña maestra para desbloquear la información cifrada.
+El acceso consta de dos pasos independientes. Primero se inicia sesión con correo y contraseña, o bien con una cuenta de Google autorizada. Después se ingresa la contraseña maestra, que es la que descifra la información clínica dentro del navegador. El primer paso identifica a la persona; el segundo abre la bóveda cifrada. Ninguno sustituye al otro.
 
 Las credenciales se proporcionan de forma privada a los evaluadores autorizados.
 
@@ -47,8 +47,10 @@ Las credenciales se proporcionan de forma privada a los evaluadores autorizados.
 
 ## Arquitectura del Sistema
 
-### 1. Autenticación (Google Firebase Auth)
-- **Flujo de Acceso**: Inicio de sesión federado mediante Google Firebase Auth con `signInWithPopup`.
+### 1. Autenticación (Firebase Auth)
+- **Proveedores habilitados**: Correo y contraseña (`signInWithEmailAndPassword`) e inicio de sesión federado con Google (`signInWithPopup`). La aplicación **no expone registro de cuentas**: estas se crean únicamente desde la consola de Firebase.
+- **Autorización efectiva**: Autenticarse no concede acceso a los datos. La autorización la otorga la lista blanca de UID declarada en las reglas de seguridad de Firestore. Una cuenta autenticada que no figure en esa lista no puede leer ni escribir ningún documento.
+- **Mensajes de error**: Los códigos de Firebase se traducen a lenguaje natural en español. Las condiciones «correo no registrado» y «contraseña incorrecta» devuelven el mismo mensaje, de modo que no se revela qué correos están dados de alta. Existen pruebas automatizadas que verifican ambas conductas.
 - **Encabezados COOP**: Configuración explícita de `Cross-Origin-Opener-Policy: same-origin-allow-popups` (tanto en el servidor de desarrollo de Vite como en `netlify.toml`) para permitir la comunicación bidireccional segura del popup de Google sin bloqueos de navegador.
 - **Entornos Aislados (`dev` vs `real`)**:
   - `VITE_FIREBASE_TARGET=dev`: Utiliza las credenciales de desarrollo o emulador local.

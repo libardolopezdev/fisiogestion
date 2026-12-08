@@ -13,6 +13,7 @@ import path from "node:path";
 const REAL_UIDS = [
   "JT5auGPr5NQi9Oar4pOrtRI5zRD3",
   "lCnMBus3IHXoMczoYxk6SmSiGpy2",
+  "CaHv1IKbt5NAoh5qdjexkbxZ6tS2",
 ];
 const DEV_UIDS = ["dev-fisiogestion-owner-uid"];
 
