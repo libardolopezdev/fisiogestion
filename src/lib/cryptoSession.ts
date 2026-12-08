@@ -66,6 +66,14 @@ export function getOperationalDek(): CryptoKey {
  * crear o sobrescribir claves.
  */
 export async function initCryptoSession(uid: string): Promise<CryptoSessionState> {
+  // Firebase Auth restaura la sesión de forma asíncrona y puede avisar varios segundos
+  // después de que la página cargó. Si para entonces la profesional ya desbloqueó la
+  // bóveda, reiniciarla aquí le cerraría la sesión que acaba de abrir. Con el mismo
+  // usuario y la DEK viva en memoria no hay nada que reiniciar.
+  if (_activeUid === uid && _operationalDek !== null && !_isLocked) {
+    return getCryptoSessionState();
+  }
+
   stopRealtimeSync();
 
   _activeUid = uid;

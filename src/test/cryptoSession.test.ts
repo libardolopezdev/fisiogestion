@@ -103,3 +103,47 @@ describe("cryptoSession: Seguridad estricta en primer ingreso y manejo de errore
     );
   });
 });
+
+describe("cryptoSession: una sesión ya desbloqueada no se reinicia sola", () => {
+  const mockGetDoc = vi.mocked(getDoc);
+
+  beforeEach(() => {
+    clearCryptoSession();
+    vi.clearAllMocks();
+  });
+
+  async function abrirBovedaNueva(uid: string) {
+    mockGetDoc.mockResolvedValueOnce({
+      exists: () => false,
+      data: () => undefined,
+    } as any);
+    await initCryptoSession(uid);
+    const prep = await prepareFirstTimeSetup("MiClaveRobusta2026!");
+    await activateFirstTimeSetup(prep.meta, prep.operationalDek);
+  }
+
+  it("mantiene la bóveda abierta si Firebase Auth avisa tarde con el mismo usuario", async () => {
+    await abrirBovedaNueva("uid-de-la-profesional");
+
+    const antes = await initCryptoSession("uid-de-la-profesional");
+    expect(antes.hasDek).toBe(true);
+    expect(antes.isLocked).toBe(false);
+
+    // El aviso tardío no debe volver a consultar Firestore ni rearmar la sesión
+    expect(mockGetDoc).toHaveBeenCalledTimes(1);
+  });
+
+  it("sí reinicia la sesión si el usuario autenticado es otro", async () => {
+    await abrirBovedaNueva("uid-de-la-profesional");
+
+    mockGetDoc.mockResolvedValueOnce({
+      exists: () => false,
+      data: () => undefined,
+    } as any);
+    const estado = await initCryptoSession("uid-de-otra-persona");
+
+    expect(estado.activeUid).toBe("uid-de-otra-persona");
+    expect(estado.hasDek).toBe(false);
+    expect(estado.isLocked).toBe(true);
+  });
+});
