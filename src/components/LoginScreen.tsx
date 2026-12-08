@@ -12,9 +12,11 @@ import {
   Eye,
   EyeOff,
   Sparkles,
+  Mail,
+  LogIn,
 } from "lucide-react";
 import { toast } from "sonner";
-import { useAuth } from "@/lib/auth";
+import { useAuth, describeAuthError } from "@/lib/auth";
 import {
   initCryptoSession,
   prepareFirstTimeSetup,
@@ -34,10 +36,17 @@ export function LoginScreen() {
     firebaseConfigError,
     isGuestAllowed,
     loginWithGoogle,
+    loginWithEmail,
     loginAsGuest,
     logout,
     loading,
   } = useAuth();
+
+  // Estados para el ingreso con correo y contraseña
+  const [loginEmail, setLoginEmail] = useState("");
+  const [loginPassword, setLoginPassword] = useState("");
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
+  const [isEmailLogin, setIsEmailLogin] = useState(false);
 
   // Estados para configuración inicial (Primer Ingreso)
   const [setupStep, setSetupStep] = useState<"password" | "confirm_code">("password");
@@ -87,7 +96,26 @@ export function LoginScreen() {
     }
   };
 
-  // 2. Preparar primer ingreso (generar DEK y código de recuperación)
+  // 2. Login con correo y contraseña
+  const handleEmailLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (firebaseConfigError) {
+      toast.error(firebaseConfigError);
+      return;
+    }
+    setIsEmailLogin(true);
+    try {
+      const u = await loginWithEmail(loginEmail, loginPassword);
+      setLoginPassword("");
+      toast.success(`Sesión iniciada como ${u.email}`);
+    } catch (err: any) {
+      toast.error(describeAuthError(err?.code));
+    } finally {
+      setIsEmailLogin(false);
+    }
+  };
+
+  // 3. Preparar primer ingreso (generar DEK y código de recuperación)
   const handlePrepareSetup = async (e: React.FormEvent) => {
     e.preventDefault();
     if (newPassword.length < MIN_PASSWORD_LENGTH) {
@@ -114,7 +142,7 @@ export function LoginScreen() {
     }
   };
 
-  // 3. Confirmar código de recuperación y activar bóveda
+  // 4. Confirmar código de recuperación y activar bóveda
   const handleConfirmAndActivate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!preparedMeta || !preparedDek) {
@@ -141,7 +169,7 @@ export function LoginScreen() {
     }
   };
 
-  // 4. Desbloqueo habitual con contraseña maestra
+  // 5. Desbloqueo habitual con contraseña maestra
   const handleUnlock = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!unlockPassword) {
@@ -161,7 +189,7 @@ export function LoginScreen() {
     }
   };
 
-  // 5. Recuperación con Código de Emergencia
+  // 6. Recuperación con Código de Emergencia
   const handleRecovery = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!recoveryCodeInput.trim()) {
@@ -249,7 +277,7 @@ export function LoginScreen() {
                 </div>
               ) : (
                 <p className="text-xs text-muted-foreground text-center mb-2">
-                  Inicia sesión con tu cuenta de Google autorizada en Firebase.
+                  Ingresa con tu correo autorizado o con tu cuenta de Google.
                 </p>
               )}
 
@@ -275,6 +303,79 @@ export function LoginScreen() {
                   </>
                 )}
               </button>
+
+              <div className="flex items-center gap-3 pt-1">
+                <div className="h-px flex-1 bg-border" />
+                <span className="text-[11px] text-muted-foreground">o con tu correo</span>
+                <div className="h-px flex-1 bg-border" />
+              </div>
+
+              <form onSubmit={handleEmailLogin} className="space-y-3">
+                <div>
+                  <label className="text-xs font-medium text-foreground block mb-1">
+                    Correo autorizado:
+                  </label>
+                  <div className="relative">
+                    <Mail className="size-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="email"
+                      className="input w-full text-sm pl-9"
+                      placeholder="nombre@correo.com"
+                      value={loginEmail}
+                      onChange={(e) => setLoginEmail(e.target.value)}
+                      autoComplete="username"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-xs font-medium text-foreground block mb-1">
+                    Contraseña de la cuenta:
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showLoginPassword ? "text" : "password"}
+                      className="input w-full text-sm pr-10"
+                      placeholder="Contraseña"
+                      value={loginPassword}
+                      onChange={(e) => setLoginPassword(e.target.value)}
+                      autoComplete="current-password"
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowLoginPassword(!showLoginPassword)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                    >
+                      {showLoginPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isEmailLogin || loading || Boolean(firebaseConfigError)}
+                  className="btn-primary w-full text-sm py-2.5 flex items-center justify-center gap-2"
+                >
+                  {isEmailLogin ? (
+                    <>
+                      <RefreshCw className="size-4 animate-spin" />
+                      <span>Verificando credenciales...</span>
+                    </>
+                  ) : (
+                    <>
+                      <LogIn className="size-4" />
+                      <span>Ingresar</span>
+                    </>
+                  )}
+                </button>
+
+                <p className="text-[11px] text-muted-foreground leading-relaxed">
+                  Esta pantalla no crea cuentas. El acceso lo habilita la profesional
+                  responsable y queda registrado en las reglas de seguridad del servidor.
+                </p>
+              </form>
 
               {isGuestAllowed && !firebaseConfigError && (
                 <div className="pt-2">

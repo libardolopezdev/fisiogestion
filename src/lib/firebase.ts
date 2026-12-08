@@ -3,6 +3,7 @@ import {
   getAuth,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithEmailAndPassword,
   signOut as firebaseSignOut,
   onAuthStateChanged,
   type User,
@@ -112,6 +113,17 @@ export async function loginWithGoogleFirebase(): Promise<User> {
     throw new Error(firebaseConfigErrorMessage!);
   }
   const result = await signInWithPopup(auth, googleProvider);
+  return result.user;
+}
+
+// Ingreso con correo y contraseña. El registro no se expone en la aplicación:
+// las cuentas se crean desde la consola de Firebase y la autorización real
+// la sigue dando la lista de UID en firestore.rules.
+export async function loginWithEmailFirebase(email: string, password: string): Promise<User> {
+  if (isFirebaseConfigError) {
+    throw new Error(firebaseConfigErrorMessage!);
+  }
+  const result = await signInWithEmailAndPassword(auth, email.trim(), password);
   return result.user;
 }
 

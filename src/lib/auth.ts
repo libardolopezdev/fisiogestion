@@ -3,6 +3,7 @@ import { purgeAllDrafts, destroyDraftSessionKey } from "./draftSecurity";
 import {
   auth,
   loginWithGoogleFirebase,
+  loginWithEmailFirebase,
   logoutFirebase,
   onAuthStateChanged,
   isFirebaseConfigError,
@@ -36,6 +37,40 @@ export function getUserInitials(name?: string): string {
   const p1 = parts[1];
   if (p0 && p1) return (p0.charAt(0) + p1.charAt(0)).toUpperCase();
   return clean.slice(0, 2).toUpperCase() || "CS";
+}
+
+// Un solo lugar arma el AuthUser a partir del usuario de Firebase, sin importar
+// si entró con Google o con correo.
+function toAuthUser(fbUser: User): AuthUser {
+  return {
+    uid: fbUser.uid,
+    email: fbUser.email || "",
+    name: getUserDisplayName(fbUser.displayName || fbUser.email?.split("@")[0] || "Usuario"),
+    picture: fbUser.photoURL || "",
+    isLocalGuest: false,
+    loggedAt: new Date().toISOString(),
+  };
+}
+
+// Traduce los códigos de error de Firebase Auth a mensajes que entienda
+// cualquier persona, no solo un desarrollador.
+export function describeAuthError(code?: string): string {
+  switch (code) {
+    case "auth/invalid-credential":
+    case "auth/wrong-password":
+    case "auth/user-not-found":
+      return "El correo o la contraseña no son correctos.";
+    case "auth/invalid-email":
+      return "Ese correo no tiene un formato válido.";
+    case "auth/user-disabled":
+      return "Esta cuenta fue deshabilitada. Comunícate con el administrador.";
+    case "auth/too-many-requests":
+      return "Demasiados intentos fallidos. Espera unos minutos y vuelve a intentarlo.";
+    case "auth/network-request-failed":
+      return "No hay conexión con el servidor. Revisa tu internet e intenta de nuevo.";
+    default:
+      return "No se pudo iniciar sesión. Inténtalo de nuevo.";
+  }
 }
 
 export function isGuestAccessAllowed(): boolean {
@@ -127,14 +162,7 @@ export function useAuth() {
     // Escuchar cambios de Firebase Auth
     const unsub = onAuthStateChanged(auth, async (fbUser: User | null) => {
       if (fbUser) {
-        const u: AuthUser = {
-          uid: fbUser.uid,
-          email: fbUser.email || "",
-          name: getUserDisplayName(fbUser.displayName || fbUser.email?.split("@")[0] || "Usuario"),
-          picture: fbUser.photoURL || "",
-          isLocalGuest: false,
-          loggedAt: new Date().toISOString(),
-        };
+        const u = toAuthUser(fbUser);
         setAuthUserLocal(u);
         setUser(u);
         await initCryptoSession(fbUser.uid);
@@ -163,14 +191,25 @@ export function useAuth() {
     setLoading(true);
     try {
       const fbUser = await loginWithGoogleFirebase();
-      const u: AuthUser = {
-        uid: fbUser.uid,
-        email: fbUser.email || "",
-        name: getUserDisplayName(fbUser.displayName || fbUser.email?.split("@")[0] || "Usuario"),
-        picture: fbUser.photoURL || "",
-        isLocalGuest: false,
-        loggedAt: new Date().toISOString(),
-      };
+      const u = toAuthUser(fbUser);
+      setAuthUserLocal(u);
+      setUser(u);
+      await initCryptoSession(fbUser.uid);
+      setCryptoState(getCryptoSessionState());
+      return u;
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const loginWithEmail = async (email: string, password: string) => {
+    if (isFirebaseConfigError) {
+      throw new Error(firebaseConfigErrorMessage!);
+    }
+    setLoading(true);
+    try {
+      const fbUser = await loginWithEmailFirebase(email, password);
+      const u = toAuthUser(fbUser);
       setAuthUserLocal(u);
       setUser(u);
       await initCryptoSession(fbUser.uid);
@@ -203,6 +242,7 @@ export function useAuth() {
     firebaseConfigError: firebaseConfigErrorMessage,
     isGuestAllowed: isGuestAccessAllowed(),
     loginWithGoogle,
+    loginWithEmail,
     loginAsGuest,
     logout,
   };
