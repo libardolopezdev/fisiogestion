@@ -23,7 +23,7 @@ const SIDEBAR = [
   { to: "/pagos", label: "Pagos", icon: Wallet },
   { to: "/plantillas", label: "Plantillas WhatsApp", icon: MessageCircle },
   { to: "/configuracion", label: "Configuración", icon: Settings },
-  { to: "/respaldo", label: "Respaldo .fgenc", icon: CloudUpload },
+  { to: "/respaldo", label: "Copias de seguridad", icon: CloudUpload },
 ] as const;
 const BOTTOM = [
   { to: "/", label: "Hoy", icon: Sun },

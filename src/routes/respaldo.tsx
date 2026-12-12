@@ -84,7 +84,7 @@ function Respaldo() {
       a.click();
       URL.revokeObjectURL(a.href);
 
-      toast.success("Respaldo .fgenc generado y descargado exitosamente. Guárdalo fuera del proyecto.");
+      toast.success("Copia de seguridad guardada. Consérvala fuera de este computador.");
     } catch (err) {
       toast.error((err as Error).message);
     } finally {
@@ -119,7 +119,7 @@ function Respaldo() {
   return (
     <>
       <PageTitle
-        title="Respaldo y Seguridad de Datos"
+        title="Copias de seguridad"
         sub="Generación de copia cifrada fuera de línea (.fgenc) y sincronización con Google Drive."
       />
 
@@ -129,7 +129,7 @@ function Respaldo() {
           <ShieldCheck className="size-6 text-primary shrink-0 mt-0.5" />
           <div className="flex-1">
             <h2 className="text-base font-bold text-foreground">
-              Fase 0: Respaldo Cifrado Fuera de Línea (.fgenc)
+              Copia de seguridad cifrada en tu computador
             </h2>
             <p className="text-xs text-muted-foreground mt-0.5">
               Descifra los datos locales en la memoria de este navegador y los re-cifra usando <b>PBKDF2 (600.000 iteraciones)</b> y <b>AES-GCM (256 bits)</b>. Nada sale en claro al disco. El archivo generado se descarga en tu navegador para que puedas moverlo fuera del proyecto.
