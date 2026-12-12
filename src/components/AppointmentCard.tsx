@@ -3,6 +3,7 @@ import { MapPin, MessageCircle, Bell, Send } from "lucide-react";
 import { getRow, listRows, saveRow } from "@/lib/db";
 import { cop, fDate, fTime } from "@/lib/format";
 import { recomputePlan, planSummary } from "@/lib/plans";
+import { getServices } from "@/lib/services";
 import { MODALITIES, STATUSES, fullName, type Appointment, type ApptStatus, type Patient, type PatientPlan } from "@/lib/types";
 import { getTemplates, postSessionTemplate, render, waLink } from "@/lib/whatsapp";
 
@@ -39,6 +40,8 @@ export function AppointmentCard({ a, patient }: { a: Appointment; patient?: Pati
     const text = render(getTemplates().recordatorio.body, { nombre: patient.first_name, fecha: fDate(a.start_time), hora: fTime(a.start_time), modalidad: mod.label });
     window.open(waLink(patient.phone, text), "_blank");
   };
+  // La cita guarda el identificador del servicio; en pantalla va el nombre.
+  const serviceLabel = getServices().find((s) => s.id === a.service_id)?.name ?? a.service_id;
   return (
     <div className={`card mod-${a.modality} mod-bar flex flex-col gap-3 sm:flex-row sm:items-center`}>
       <div className="w-20 shrink-0">
@@ -53,7 +56,7 @@ export function AppointmentCard({ a, patient }: { a: Appointment; patient?: Pati
           <span className="chip mod-soft border-transparent">{mod.label}</span>
           <span className={`chip chip-${a.status}`}>{a.status}</span>
         </div>
-        <div className="text-sm text-muted-foreground truncate">{a.service_id}{a.price ? ` · ${cop(a.price)}` : ""}{a.address ? ` · ${a.address}` : ""}</div>
+        <div className="text-sm text-muted-foreground truncate">{serviceLabel}{a.price ? ` · ${cop(a.price)}` : ""}{a.address ? ` · ${a.address}` : ""}</div>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <select className="input h-8 w-auto text-xs" value={a.status} onChange={(e) => setStatus(e.target.value as ApptStatus)} aria-label="Estado">

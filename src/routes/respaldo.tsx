@@ -138,7 +138,7 @@ function Respaldo() {
             <div className="mt-4 grid gap-4 md:grid-cols-2">
               <div className="rounded-xl border border-border bg-card p-4">
                 <h3 className="font-semibold text-sm flex items-center gap-2 mb-2">
-                  <Download className="size-4 text-primary" /> Generar y Descargar .fgenc
+                  <Download className="size-4 text-primary" /> Guardar copia de seguridad
                 </h3>
                 <div className="space-y-3">
                   <div>
@@ -170,7 +170,7 @@ function Respaldo() {
                     disabled={isExporting || !exportPass}
                     onClick={handleExportPhase0}
                   >
-                    {isExporting ? "Cifrando con 600.000 iters..." : "Generar y Descargar Respaldo .fgenc"}
+                    {isExporting ? "Cifrando la copia, espera un momento..." : "Guardar copia de seguridad"}
                   </button>
                 </div>
               </div>

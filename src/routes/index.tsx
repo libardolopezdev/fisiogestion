@@ -68,11 +68,11 @@ function Hoy() {
               <ShieldAlert className="size-5" />
             </div>
             <div>
-              <div className="text-sm font-bold text-foreground">Descarga tu respaldo de hoy</div>
+              <div className="text-sm font-bold text-foreground">Guarda una copia de seguridad</div>
               <div className="text-xs text-muted-foreground mt-0.5">
                 {lastBackupDate
-                  ? `Han pasado más de 24 horas desde el último respaldo .fgenc (${fDateTime(lastBackupDate)}).`
-                  : "Han pasado más de 24 horas sin generar un respaldo .fgenc de seguridad fuera de línea."}
+                  ? `La última copia de seguridad es del ${fDateTime(lastBackupDate)}. Conviene guardar una nueva.`
+                  : "Todavía no has guardado ninguna copia de seguridad. Se descarga a tu computador y te sirve para recuperar la información si pierdes el acceso."}
               </div>
             </div>
           </div>
@@ -81,7 +81,7 @@ function Hoy() {
             className="btn-primary btn-sm shrink-0 flex items-center gap-1.5 bg-amber-600 hover:bg-amber-700 text-white border-none shadow-sm"
           >
             <Download className="size-4" />
-            Descargar Respaldo .fgenc
+            Guardar copia de seguridad
           </Link>
         </div>
       )}

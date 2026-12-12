@@ -223,7 +223,7 @@ export function LoginScreen() {
 
       <div className="relative w-full max-w-lg">
         {/* Banner de UID tras autenticarse con Google */}
-        {isAuthenticated && user?.uid && (
+        {import.meta.env.DEV && isAuthenticated && user?.uid && (
           <div className="mb-4 rounded-xl border border-primary/30 bg-primary/10 p-3.5 text-xs shadow-sm flex items-center justify-between gap-2">
             <div className="min-w-0">
               <span className="font-bold text-foreground block">Tu UID de Firebase Auth:</span>

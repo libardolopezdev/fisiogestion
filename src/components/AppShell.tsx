@@ -50,7 +50,7 @@ export function BackupIndicator({ compact }: { compact?: boolean }) {
       >
         <ShieldCheck className="size-3.5 text-primary" />
         <span className={compact ? "hidden sm:inline" : ""}>
-          {last ? "Respaldo al día" : "Descargar .fgenc"}
+          {last ? "Copia de seguridad al día" : "Guardar copia de seguridad"}
         </span>
       </Link>
     </div>
@@ -167,7 +167,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </button>
               </div>
             </div>
-            {user?.uid && (
+            {import.meta.env.DEV && user?.uid && (
               <button
                 type="button"
                 title="Copiar UID de Firebase para firestore.rules"
@@ -200,7 +200,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <input className="input pl-9" placeholder="Buscar paciente por nombre, documento o teléfono…" value={q} onChange={(e) => setQ(e.target.value)} />
           </form>
           <div className="ml-auto flex items-center gap-2">
-            {user?.uid && (
+            {import.meta.env.DEV && user?.uid && (
               <button
                 type="button"
                 title="Copiar UID de Firebase para firestore.rules"
