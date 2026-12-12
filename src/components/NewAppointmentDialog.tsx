@@ -223,6 +223,11 @@ export function NewAppointmentDialog({ open, onClose, presetPatient }: {
   const selectedService = services.find((s) => s.id === serviceId);
   const hasPlan = !!planId;
   const isInPlan = hasPlan;
+  // Solo un plan con servicio pactado puede fijar el servicio de la cita. Un plan
+  // sin servicio no restringe nada, y bloquear el campo en ese caso haría creer
+  // que existe una regla que no existe.
+  const planServiceId = plans.find((x) => x.id === planId)?.service_id;
+  const serviceLockedByPlan = !!planServiceId;
   const startIso = buildStartTime(dateKey, timeValue);
   const endIso = new Date(new Date(startIso).getTime() + duration * 60000).toISOString();
   const endLabel = calcEndLabel(timeValue, duration);
@@ -367,15 +372,15 @@ export function NewAppointmentDialog({ open, onClose, presetPatient }: {
             <select
               className="input"
               value={serviceId}
-              disabled={isInPlan}
+              disabled={serviceLockedByPlan}
               onChange={(e) => setServiceId(e.target.value)}
             >
               {services.map((s) => (
                 <option key={s.id} value={s.id}>{s.name}</option>
               ))}
             </select>
-            {isInPlan && (
-              <p className="mt-1 text-xs text-muted-foreground">Bloqueado por el plan seleccionado.</p>
+            {serviceLockedByPlan && (
+              <p className="mt-1 text-xs text-muted-foreground">Este servicio lo fija el plan de tratamiento.</p>
             )}
           </div>
 
