@@ -120,7 +120,7 @@ function Respaldo() {
     <>
       <PageTitle
         title="Copias de seguridad"
-        sub="Generación de copia cifrada fuera de línea (.fgenc) y sincronización con Google Drive."
+        sub="Guarda una copia cifrada de toda la información en tu computador y verifica que se pueda restaurar."
       />
 
       {/* SECCIÓN 1: FASE 0 - RESPALDO CIFRADO LOCAL */}

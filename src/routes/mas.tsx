@@ -22,7 +22,7 @@ const ITEMS = [
   { to: "/historias", label: "Historias Clínicas", icon: FileText },
   { to: "/plantillas", label: "Plantillas WhatsApp", icon: MessageCircle },
   { to: "/configuracion", label: "Configuración", icon: Settings },
-  { to: "/respaldo", label: "Respaldo Drive", icon: CloudUpload },
+  { to: "/respaldo", label: "Copias de seguridad", icon: CloudUpload },
 ] as const;
 
 function Mas() {
