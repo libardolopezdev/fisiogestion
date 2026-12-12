@@ -105,6 +105,19 @@ export class TreatmentPlan {
   }
 
   /** Abona un pago. Rechaza montos no positivos y pagos sobre el saldo. */
+  get serviceId(): string | undefined {
+    return this._serviceId;
+  }
+
+  /**
+   * Servicio con el que debe quedar una cita de este plan. Si el plan tiene un
+   * servicio pactado, ese manda sobre el que venga seleccionado en el formulario.
+   * Un plan sin servicio pactado no impone ninguno y respeta el que traiga la cita.
+   */
+  serviceIdFor(requestedServiceId: string): string {
+    return this._serviceId || requestedServiceId;
+  }
+
   registerPayment(amount: number): void {
     if (!Number.isFinite(amount) || amount <= 0) {
       throw new Error("El monto del pago debe ser mayor que cero.");

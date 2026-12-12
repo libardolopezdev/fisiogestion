@@ -221,3 +221,50 @@ describe("ClinicalRecord - herencia y polimorfismo", () => {
     expect(EncounterRecord.fromRow(filaEvolucion).toRow()).toEqual(filaEvolucion);
   });
 });
+
+describe("TreatmentPlan - el plan manda sobre el servicio de la cita", () => {
+  const planConServicio = (serviceId?: string) =>
+    new TreatmentPlan({
+      id: "plan-1",
+      patientId: "pac-1",
+      name: "Plan 10 sesiones",
+      totalSessions: 10,
+      totalFee: 1200000,
+      completedSessions: 0,
+      paidAmount: 0,
+      serviceId,
+    });
+
+  it("impone su servicio pactado sobre el que traiga la cita", () => {
+    const plan = planConServicio("piso_pelvico");
+    expect(plan.serviceIdFor("valoracion")).toBe("piso_pelvico");
+  });
+
+  it("devuelve el mismo servicio cuando ya coincide", () => {
+    const plan = planConServicio("piso_pelvico");
+    expect(plan.serviceIdFor("piso_pelvico")).toBe("piso_pelvico");
+  });
+
+  it("no impone ninguno si el plan no tiene servicio pactado", () => {
+    const plan = planConServicio(undefined);
+    expect(plan.serviceIdFor("masoterapia")).toBe("masoterapia");
+  });
+
+  it("conserva la regla al reconstruir el plan desde la base de datos", () => {
+    const fila: PatientPlan = {
+      id: "plan-2",
+      patient_id: "pac-1",
+      plan_name: "Plan piso pélvico",
+      total_sessions: 12,
+      completed_sessions: 3,
+      total_fee: 900000,
+      paid_amount: 300000,
+      status: "Activo",
+      service_id: "piso_pelvico",
+    };
+    const plan = TreatmentPlan.fromRow(fila);
+    expect(plan.serviceId).toBe("piso_pelvico");
+    expect(plan.serviceIdFor("electroterapia")).toBe("piso_pelvico");
+    expect(plan.toRow().service_id).toBe("piso_pelvico");
+  });
+});

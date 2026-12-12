@@ -23,6 +23,7 @@ import { getTemplates, render, waLink } from "@/lib/whatsapp";
 import { fDate, fTime } from "@/lib/format";
 import { getServices, getServiceRate } from "@/lib/services";
 import { Visit } from "@/domain/Visit";
+import { TreatmentPlan } from "@/domain/TreatmentPlan";
 import { PatientForm, PlanForm } from "./PatientForm";
 
 // ─── helpers ────────────────────────────────────────────────────────────────
@@ -270,6 +271,17 @@ export function NewAppointmentDialog({ open, onClose, presetPatient }: {
     const key = Visit.rateKeyFor(modality, subLoc);
     setPrice(svc.rates[key] ?? 0);
   }, [serviceId, modality, subLoc]);
+
+  // El plan manda sobre el servicio. Deshabilitar el campo no alcanza: se podía
+  // quitar el plan, cambiar el servicio y volver a seleccionarlo, y la cita quedaba
+  // guardada con un servicio distinto al pactado. Con la regla en el estado, el
+  // orden de los clics deja de importar.
+  useEffect(() => {
+    const row = plans.find((x) => x.id === planId);
+    if (!row) return;
+    const resolved = TreatmentPlan.fromRow(row).serviceIdFor(serviceId);
+    if (resolved !== serviceId) setServiceId(resolved);
+  }, [planId, plans, serviceId]);
 
   // Price from plan
   useEffect(() => {
