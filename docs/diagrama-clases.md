@@ -1,6 +1,6 @@
 # Diagrama de clases — FisioGestión
 
-Base: `origin/main`, commit `4b18c85`. Se representan las nueve clases de `src/domain`; los getters se muestran como propiedades públicas y se omiten constructores y modificadores readonly para facilitar la lectura. Las asociaciones punteadas representan referencias por identificador, no objetos contenidos.
+Base: `origin/main`, commit `4b18c85`. Se representan las diez clases de `src/domain`; los getters se muestran como propiedades públicas y se omiten constructores y modificadores readonly para facilitar la lectura. Las asociaciones punteadas representan referencias por identificador, no objetos contenidos.
 
 ```mermaid
 classDiagram
