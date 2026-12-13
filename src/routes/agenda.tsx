@@ -66,10 +66,10 @@ function Agenda() {
       {view === "semana" && (
         <div className="grid gap-2 md:grid-cols-7">
           {Array.from({ length: 7 }, (_, i) => addDays(startOfWeek(day), i)).map((k, i) => (
-            <div key={k} className={`card p-2 min-h-32 ${k === todayKey() ? "ring-2 ring-primary/40" : ""}`}>
+            <div key={k} className={`card min-w-0 p-2 min-h-32 ${k === todayKey() ? "ring-2 ring-primary/40" : ""}`}>
               <div className="mb-2 text-xs font-bold text-muted-foreground">{WEEKDAYS[i]} {k.slice(8)}/{k.slice(5, 7)}</div>
-              <div className="flex flex-col gap-1">
-                {byDay(k).map((a) => <div key={a.id} title={fullName(pmap.get(a.patient_id))}><Pill a={a} /><span className={`chip chip-${a.status} mt-0.5 text-[10px]`}>{a.status}</span></div>)}
+              <div className="flex min-w-0 flex-col gap-1">
+                {byDay(k).map((a) => <div key={a.id} className="min-w-0" title={fullName(pmap.get(a.patient_id))}><Pill a={a} /><span className={`chip chip-${a.status} mt-0.5 block max-w-full truncate text-[10px]`}>{a.status}</span></div>)}
               </div>
             </div>
           ))}
